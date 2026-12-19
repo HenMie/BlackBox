@@ -77,6 +77,215 @@ def _extract_yaml_service_block(compose_text: str, service_name: str) -> str:
     return m.group(0) if m else ""
 
 
+def _plist_string_value(path: Path, key: str) -> str | None:
+    """Extract a top-level XML plist <string> value for `key` with nesting awareness (no pyexpat)."""
+    if not path.exists():
+        return None
+    text = re.sub(r"<!--[\s\S]*?-->", "", _read_text(path))
+    token_re = re.compile(
+        r"<dict\s*/>"
+        r"|<dict(?:\s[^>]*)?>"
+        r"|</dict>"
+        r"|<key>([\s\S]*?)</key>"
+        r"|<string>([\s\S]*?)</string>"
+        r"|<(?:array|data|date|integer|real|true|false)(?:\s[^>]*)?/?>",
+    )
+    dict_depth = 0
+    pending_key: str | None = None
+    for m in token_re.finditer(text):
+        tok = m.group(0)
+        if tok.startswith("<dict") and tok.endswith("/>"):
+            if dict_depth == 1:
+                pending_key = None
+        elif tok.startswith("<dict"):
+            if dict_depth == 1:
+                pending_key = None
+            dict_depth += 1
+        elif tok == "</dict>":
+            dict_depth = max(0, dict_depth - 1)
+            if dict_depth < 1:
+                pending_key = None
+        elif m.group(1) is not None:
+            if dict_depth == 1:
+                pending_key = m.group(1).strip()
+        elif m.group(2) is not None:
+            if dict_depth == 1:
+                if pending_key == key:
+                    return m.group(2).strip()
+                pending_key = None
+        else:
+            if dict_depth == 1:
+                pending_key = None
+    return None
+
+
+def _skip_string_literal(text: str, idx: int) -> int | None:
+    """If a Rust/Swift/TS string or char literal starts at `idx`, return the index right after it."""
+    n = len(text)
+    ch = text[idx]
+    # Rust raw string r#*"..."#*
+    if ch == "r" and (idx == 0 or not (text[idx - 1].isalnum() or text[idx - 1] == "_")):
+        j = idx + 1
+        while j < n and text[j] == "#":
+            j += 1
+        if j < n and text[j] == '"':
+            hashes = j - (idx + 1)
+            end_seq = '"' + ("#" * hashes)
+            end_pos = text.find(end_seq, j + 1)
+            return end_pos + len(end_seq) if end_pos != -1 else n
+    # Swift raw string #+"..."#+ or #+"""..."""#+
+    if ch == "#":
+        j = idx
+        while j < n and text[j] == "#":
+            j += 1
+        hashes = j - idx
+        if text.startswith('"""', j):
+            end_seq = '"""' + ("#" * hashes)
+            end_pos = text.find(end_seq, j + 3)
+            return end_pos + len(end_seq) if end_pos != -1 else n
+        if j < n and text[j] == '"':
+            end_seq = '"' + ("#" * hashes)
+            end_pos = text.find(end_seq, j + 1)
+            return end_pos + len(end_seq) if end_pos != -1 else n
+    # Swift multiline string """...""" (with Swift \(...) interpolation awareness)
+    if text.startswith('"""', idx):
+        j = idx + 3
+        while j < n:
+            if text.startswith('"""', j):
+                return j + 3
+            if text[j] == "\\":
+                if j + 1 < n and text[j + 1] == "(":
+                    j = _skip_balanced_parens(text, j + 2)
+                    continue
+                j += 2
+                continue
+            j += 1
+        return n
+    # Standard double-quoted string "..." (supporting Swift \(...) interpolation)
+    if ch == '"':
+        j = idx + 1
+        while j < n:
+            if text[j] == "\\":
+                if j + 1 < n and text[j + 1] == "(":
+                    j = _skip_balanced_parens(text, j + 2)
+                    continue
+                j += 2
+                continue
+            if text[j] == '"':
+                return j + 1
+            j += 1
+        return n
+    # Single-quoted TS/JS string or Rust char literal (never confuse Rust lifetimes like 'de or 'static)
+    if ch == "'":
+        if idx + 1 < n and text[idx + 1] == "\\":
+            # Escaped char literal like '\n' or '\u{...}'
+            end_pos = text.find("'", idx + 2)
+            if end_pos != -1 and end_pos - idx <= 12:
+                return end_pos + 1
+        elif idx + 2 < n and text[idx + 2] == "'":
+            return idx + 3
+    return None
+
+
+def _skip_balanced_parens(text: str, idx: int) -> int:
+    """Advance past matching ')' starting right after '('."""
+    depth = 1
+    n = len(text)
+    while idx < n and depth > 0:
+        nxt = _skip_string_literal(text, idx)
+        if nxt is not None:
+            idx = nxt
+            continue
+        if text[idx] == "(":
+            depth += 1
+        elif text[idx] == ")":
+            depth -= 1
+        idx += 1
+    return idx
+
+
+def _code_span_mask(text: str) -> list[bool]:
+    """Return a mask marking which character positions lie OUTSIDE string literals."""
+    n = len(text)
+    mask = [True] * n
+    idx = 0
+    while idx < n:
+        nxt = _skip_string_literal(text, idx)
+        if nxt is not None:
+            for k in range(idx, min(nxt, n)):
+                mask[k] = False
+            idx = nxt
+        else:
+            idx += 1
+    return mask
+
+
+def _extract_brace_block(text: str, header_regex: str) -> str:
+    """Extract `<header>...{ ... }` using balanced braces outside string literals."""
+    mask = _code_span_mask(text)
+    n = len(text)
+    for match in re.finditer(header_regex, text):
+        if match.start() < n and not mask[match.start()]:
+            continue
+        brace_idx = match.end()
+        while brace_idx < n:
+            if not mask[brace_idx]:
+                brace_idx += 1
+                continue
+            if text[brace_idx] == "{":
+                break
+            if text[brace_idx] == ";":
+                brace_idx = n
+                break
+            brace_idx += 1
+        if brace_idx >= n or text[brace_idx] != "{":
+            continue
+        depth = 1
+        idx = brace_idx + 1
+        while idx < n and depth > 0:
+            if not mask[idx]:
+                idx += 1
+                continue
+            if text[idx] == "{":
+                depth += 1
+            elif text[idx] == "}":
+                depth -= 1
+            idx += 1
+        if depth == 0:
+            return text[match.start() : idx]
+    return ""
+
+
+def _extract_const_statement(text: str, name: str) -> str:
+    """Extract `const <name>: &str = ...;` ending at the first ';' outside string literals."""
+    mask = _code_span_mask(text)
+    n = len(text)
+    for match in re.finditer(rf"\bconst\s+{re.escape(name)}\s*:\s*&str\s*=", text):
+        if match.start() < n and not mask[match.start()]:
+            continue
+        idx = match.end()
+        while idx < n:
+            if mask[idx] and text[idx] == ";":
+                return text[match.start() : idx + 1]
+            idx += 1
+    return ""
+
+
+def _extract_paren_calls(text: str, callee_regex: str) -> list[str]:
+    """Return balanced argument substrings for every call matching `<callee_regex>(` outside string literals."""
+    mask = _code_span_mask(text)
+    n = len(text)
+    calls: list[str] = []
+    for match in re.finditer(rf"{callee_regex}\s*\(", text):
+        if match.start() < n and not mask[match.start()]:
+            continue
+        start = match.end()
+        end_after = _skip_balanced_parens(text, start)
+        if end_after <= n and end_after > start and text[end_after - 1] == ")":
+            calls.append(text[start : end_after - 1])
+    return calls
+
+
 def _canonical_json_sha256(path: Path) -> str | None:
     if not path.exists():
         return None
@@ -579,6 +788,160 @@ def check_rust_security_and_reliability(repo: Path) -> list[InvariantResult]:
         ],
     ))
 
+    # 16. Promoted (Season 2 Gen 14): social_notifications joins social_generation_tasks on t.job_id (never nonexistent t.id)
+    social_notif_prod = _strip_code_comments(
+        _read_text(api_shell / "social_notifications.rs").split("#[cfg(test)]", 1)[0]
+    )
+    claim_sql_body = _extract_const_statement(social_notif_prod, "CLAIM_PENDING_DELIVERY_SQL")
+    notif_uses_job_id = bool(
+        re.search(
+            r"social_generation_tasks\s+(?:AS\s+)?(\w+)\s+ON\s+(?:\1\.job_id\s*=\s*n\.task_id|n\.task_id\s*=\s*\1\.job_id)",
+            claim_sql_body,
+            re.I,
+        )
+    )
+    notif_uses_bad_t_id = bool(
+        re.search(
+            r"social_generation_tasks\s+(?:AS\s+)?(\w+)\s+ON\s+(?:\1\.id\s*=\s*n\.task_id|n\.task_id\s*=\s*\1\.id)",
+            social_notif_prod,
+            re.I,
+        )
+    )
+    results.append(InvariantResult(
+        id="reliability.rust_social_notifications_job_id_join",
+        island="rust-reliability",
+        severity="P0",
+        passed=notif_uses_job_id and not notif_uses_bad_t_id,
+        summary="social_notifications::CLAIM_PENDING_DELIVERY_SQL joins social_generation_tasks on job_id = n.task_id (never nonexistent .id)",
+        evidence=[
+            msg for msg, ok in [
+                ("social_notifications.rs::CLAIM_PENDING_DELIVERY_SQL missing `social_generation_tasks <alias> ON <alias>.job_id = n.task_id`", notif_uses_job_id),
+                ("social_notifications.rs still references nonexistent `<alias>.id = n.task_id` join", not notif_uses_bad_t_id),
+            ] if not ok
+        ],
+    ))
+
+    # 17. Promoted (Season 2 Gen 14 Critic Catch): social_generation forwards all 8 extended sampling/reasoning params & Gemini preserves explicit reasoning_budget
+    social_gen_prod = _strip_code_comments(
+        _read_text(api_shell / "social_generation.rs").split("#[cfg(test)]", 1)[0]
+    )
+    sg_opts_body = _extract_brace_block(social_gen_prod, r"\bfn\s+social_generation_options\b")
+    sg_usage_body = _extract_brace_block(social_gen_prod, r"\bfn\s+social_usage_request\b")
+    sg_generate_body = _extract_brace_block(social_gen_prod, r"\basync\s+fn\s+generate\b")
+    extended_fields = (
+        "presence_penalty",
+        "frequency_penalty",
+        "seed",
+        "top_k",
+        "reasoning_budget",
+        "reasoning_enabled",
+        "response_format",
+        "parallel_tool_calls",
+    )
+    missing_opts_fields = [
+        f for f in extended_fields if not re.search(rf"\b{f}\s*:\s*generation\.{f}\b", sg_opts_body)
+    ]
+    missing_usage_fields = [
+        f for f in extended_fields if not re.search(rf"\b{f}\s*:\s*generation\.{f}\b", sg_usage_body)
+    ]
+    generate_wires_helpers = (
+        "social_generation_options(" in sg_generate_body
+        and "social_usage_request(" in sg_generate_body
+    )
+    text_runtime_prod = _strip_code_comments(
+        _read_text(pgw / "text_runtime.rs").split("#[cfg(test)]", 1)[0]
+    )
+    gemini_arm = _extract_brace_block(text_runtime_prod, r"\bAdapterKind::Gemini\s*=>")
+    budget_chain_match = re.search(
+        r"if\s+let\s+Some\(\s*(\w+)\s*\)\s*=\s*options\.reasoning_budget\s*\{[^}]*thinkingBudget[^}]*\1[^}]*\}\s*"
+        r"else\s+if\s+options\.thinking_mode\s*==\s*\"enabled\"\s*\{[^}]*thinkingBudget[^}]*-1[^}]*\}",
+        gemini_arm,
+    )
+    post_chain = gemini_arm[budget_chain_match.end() :] if budget_chain_match else ""
+    post_chain_clobbers = bool(re.search(r'thinkingBudget[^;]*-1', post_chain))
+    gemini_preserves_budget = bool(budget_chain_match) and not post_chain_clobbers
+    results.append(InvariantResult(
+        id="reliability.rust_social_generation_extended_params_and_gemini_budget",
+        island="rust-reliability",
+        severity="P1",
+        passed=(
+            not missing_opts_fields
+            and not missing_usage_fields
+            and generate_wires_helpers
+            and gemini_preserves_budget
+        ),
+        summary="social_generation forwards all 8 extended sampling/reasoning params from generation.* into options & usage_write, and Gemini preserves explicit reasoning_budget over -1",
+        evidence=[
+            msg for msg, ok in [
+                (f"social_generation.rs::social_generation_options missing `generation.<field>` forwarding for: {', '.join(missing_opts_fields)}", not missing_opts_fields),
+                (f"social_generation.rs::social_usage_request missing `generation.<field>` forwarding for: {', '.join(missing_usage_fields)}", not missing_usage_fields),
+                ("social_generation.rs::generate missing call to social_generation_options() or social_usage_request()", generate_wires_helpers),
+                ("provider-gateway/src/text_runtime.rs Gemini adapter does not chain explicit `options.reasoning_budget` before `else if options.thinking_mode == \"enabled\"` without later -1 clobber", gemini_preserves_budget),
+            ] if not ok
+        ],
+    ))
+
+    # 18. Promoted (Season 2 Gen 20 Critic Catch): conversations export joins ai_characters (never bare characters) & active-branch CTEs guard cycles
+    has_bad_characters_join = bool(re.search(r"\bJOIN\s+characters\b", conv_prod, re.I))
+    export_meta_body = _extract_brace_block(conv_prod, r"\bfn\s+export_conversation_meta_sql\b")
+    export_joins_ai_chars = bool(re.search(r"\bJOIN\s+ai_characters\b", export_meta_body, re.I))
+    cte_failures: list[str] = []
+    for fn_name in (
+        "search_conversation_messages_sql",
+        "list_bookmarks_sql",
+        "export_active_messages_sql",
+    ):
+        fn_body = _extract_brace_block(conv_prod, rf"\bfn\s+{fn_name}\b")
+        has_cte = bool(re.search(r"WITH\s+RECURSIVE\s+effective_active_messages\b", fn_body, re.I))
+        has_path_append = bool(re.search(r"child\.path\s*\|\|\s*parent\.id", fn_body, re.I))
+        has_cycle = bool(re.search(r"NOT\s*\(\s*parent\.id\s*=\s*ANY\s*\(\s*child\.path\s*\)\s*\)", fn_body, re.I))
+        has_outer_from = bool(re.search(r"FROM\s+effective_active_messages\b", fn_body, re.I))
+        if not (has_cte and has_path_append and has_cycle and has_outer_from):
+            cte_failures.append(
+                f"conversations.rs::{fn_name} missing cycle-protected effective_active_messages CTE (path append / ANY guard / FROM)"
+            )
+    results.append(InvariantResult(
+        id="reliability.rust_export_joins_ai_characters_and_cte_cycle_guard",
+        island="rust-reliability",
+        severity="P0",
+        passed=(not has_bad_characters_join) and export_joins_ai_chars and not cte_failures,
+        summary="Conversation export joins ai_characters (never bare characters) and search/bookmarks/export use cycle-protected effective_active_messages CTEs",
+        evidence=(
+            (["conversations.rs contains invalid bare `JOIN characters` table reference"] if has_bad_characters_join else [])
+            + (["conversations.rs::export_conversation_meta_sql missing `JOIN ai_characters`"] if not export_joins_ai_chars else [])
+            + cte_failures
+        ),
+    ))
+
+    # 19. Promoted (Season 2 Gen 17 Critic Catch): AI daily moment quota excludes user-authored moments
+    social_sched_prod = _strip_code_comments(
+        _read_text(api_shell / "social_scheduler.rs").split("#[cfg(test)]", 1)[0]
+    )
+    quota_sql = _extract_const_statement(social_sched_prod, "MOMENT_DAILY_QUOTA_QUERY")
+    sched_fn_body = _extract_brace_block(social_sched_prod, r"\basync\s+fn\s+schedule_character\b")
+    ai_moments_subquery_match = re.search(
+        r"FROM\s+ai_moments\b[\s\S]*?(?=\)\s*\+|;\s*$|\Z)",
+        quota_sql,
+        re.I,
+    )
+    ai_moments_clause = ai_moments_subquery_match.group(0) if ai_moments_subquery_match else ""
+    quota_excludes_user = bool(
+        re.search(
+            r"\bAND\s+trigger_type\s*(?:<>|!=|IS\s+DISTINCT\s+FROM)\s*'user'",
+            ai_moments_clause,
+            re.I,
+        )
+        and "MOMENT_DAILY_QUOTA_QUERY" in sched_fn_body
+    )
+    results.append(InvariantResult(
+        id="reliability.rust_social_quota_excludes_user_moments",
+        island="rust-reliability",
+        severity="P1",
+        passed=quota_excludes_user,
+        summary="social_scheduler::MOMENT_DAILY_QUOTA_QUERY excludes user-authored moments (AND trigger_type <> 'user') in ai_moments subquery",
+        evidence=["rust/crates/api-shell/src/social_scheduler.rs missing `AND trigger_type <> 'user'` in ai_moments subquery of MOMENT_DAILY_QUOTA_QUERY or unused in schedule_character"] if not quota_excludes_user else [],
+    ))
+
     return results
 
 
@@ -768,6 +1131,123 @@ def check_ios_invariants(repo: Path) -> list[InvariantResult]:
             msg for msg, ok in [
                 ("DiscoverView.swift uses self-cancelling .task(id: appState.pendingDeepLink...)", not has_bad_deeplink_task),
                 ("DiscoverView.swift missing .onChange(of: appState.pendingDeepLink, initial: true)", uses_onchange_deeplink),
+            ] if not ok
+        ],
+    ))
+
+    # 11. Promoted (Season 2 Gen 15 Critic Catch): Info-{Dev,Prod}.plist declare NSPhotoLibraryAddUsageDescription & ChatView fences draft persistence on cacheGeneration
+    plist_errors: list[str] = []
+    for plist_name in ("Info-Dev.plist", "Info-Prod.plist"):
+        plist_path = ios_app / plist_name
+        if not plist_path.exists():
+            plist_errors.append(f"missing ios/BlackBox/{plist_name}")
+            continue
+        desc = _plist_string_value(plist_path, "NSPhotoLibraryAddUsageDescription")
+        if not desc:
+            plist_errors.append(f"ios/BlackBox/{plist_name} missing non-empty NSPhotoLibraryAddUsageDescription")
+    chat_view_clean = _strip_code_comments(_read_text(ios_app / "Chat" / "ChatView.swift"))
+    can_persist_body = _extract_brace_block(chat_view_clean, r"\bvar\s+canPersistDraft\s*:\s*Bool\b")
+    sched_draft_body = _extract_brace_block(chat_view_clean, r"\bfunc\s+scheduleDraftSave\b")
+    can_persist_fenced = (
+        "appState.authState == .authenticated" in can_persist_body
+        and "appState.cacheGeneration == expectedGeneration" in can_persist_body
+    )
+    sleep_pos = sched_draft_body.find("Task.sleep")
+    save_pos = sched_draft_body.find("chatDrafts.save(")
+    post_sleep_slice = sched_draft_body[sleep_pos:save_pos] if (sleep_pos != -1 and save_pos > sleep_pos) else ""
+    sched_guard_explicit = bool(
+        re.search(
+            r"\bguard\b[\s\S]*?appState\.authState\s*==\s*\.authenticated[\s\S]*?appState\.cacheGeneration\s*==\s*expectedGeneration[\s\S]*?else\s*\{\s*return\s*\}",
+            post_sleep_slice,
+        )
+        or re.search(
+            r"\bguard\b[\s\S]*?appState\.cacheGeneration\s*==\s*expectedGeneration[\s\S]*?appState\.authState\s*==\s*\.authenticated[\s\S]*?else\s*\{\s*return\s*\}",
+            post_sleep_slice,
+        )
+        or re.search(r"\bguard\s+(?:self\.)?canPersistDraft\b[\s\S]*?else\s*\{\s*return\s*\}", post_sleep_slice)
+    )
+    results.append(InvariantResult(
+        id="ios.chat_draft_logout_fence_and_photo_plist",
+        island="ios-core",
+        severity="P0",
+        passed=not plist_errors and can_persist_fenced and sched_guard_explicit,
+        summary="Info-{Dev,Prod}.plist declare top-level NSPhotoLibraryAddUsageDescription and ChatView fences draft persistence on authState + cacheGeneration",
+        evidence=(
+            plist_errors
+            + (["ChatView.swift::canPersistDraft missing authState + cacheGeneration fence"] if not can_persist_fenced else [])
+            + (["ChatView.swift::scheduleDraftSave missing post-sleep guard (authState + cacheGeneration -> return) before chatDrafts.save"] if not sched_guard_explicit else [])
+        ),
+    ))
+
+    # 12. Promoted (Season 2 Gen 17 Critic Catch): Every SocialGenerationScope uses canonical ServerIdentity.storageKey(for:)
+    scope_bad_calls: list[str] = []
+    scope_total_calls = 0
+    social_gen_view_calls = 0
+    if ios_app.exists():
+        for fp in sorted(ios_app.rglob("*.swift")):
+            clean_swift = _strip_code_comments(_read_text(fp))
+            calls = _extract_paren_calls(clean_swift, r"\bSocialGenerationScope(?:\s*\.\s*init)?")
+            if not calls:
+                continue
+            rel = str(fp.relative_to(repo))
+            for args_text in calls:
+                scope_total_calls += 1
+                if fp.name == "SocialGenerationView.swift":
+                    social_gen_view_calls += 1
+                has_canonical_server = bool(
+                    re.search(r"\bserver\s*:\s*ServerIdentity\.storageKey\(\s*for\s*:", args_text)
+                )
+                if "baseURL.absoluteString" in args_text or not has_canonical_server:
+                    scope_bad_calls.append(f"{rel}: SocialGenerationScope({args_text.strip()[:90]})")
+    results.append(InvariantResult(
+        id="ios.social_generation_scope_canonical_server_key",
+        island="ios-core",
+        severity="P1",
+        passed=social_gen_view_calls > 0 and scope_total_calls > 0 and not scope_bad_calls,
+        summary="All SocialGenerationScope(.init) constructions bind `server: ServerIdentity.storageKey(for:)` instead of raw URLs",
+        evidence=(
+            (["SocialGenerationView.swift missing SocialGenerationScope(...) construction"] if social_gen_view_calls == 0 else [])
+            + scope_bad_calls[:10]
+        ),
+    ))
+
+    # 13. Promoted (Season 2 Gen 18 Critic Catch): UsageDailyTrendChart builds a timeZone-bound Calendar and passes it to BarMark, chartXAxis .stride, and Chart environment
+    usage_clean = _strip_code_comments(usage_swift)
+    chart_body = _extract_brace_block(usage_clean, r"\bstruct\s+UsageDailyTrendChart\b")
+    chart_cal_prop = _extract_brace_block(chart_body, r"\bvar\s+chartCalendar\s*:\s*Calendar\b")
+    chart_cal_sets_tz = bool(re.search(r"\.\s*timeZone\s*=\s*timeZone\b", chart_cal_prop))
+    cal_aliases = {"chartCalendar"}
+    for m in re.finditer(r"\b(?:let|var)\s+(\w+)\s*=\s*chartCalendar\b", chart_body):
+        cal_aliases.add(m.group(1))
+    cal_alt_re = "|".join(re.escape(name) for name in sorted(cal_aliases))
+
+    barmark_calls = _extract_paren_calls(chart_body, r"\bBarMark")
+    barmark_has_calendar = bool(barmark_calls) and all(
+        bool(re.search(rf"\bcalendar\s*:\s*(?:{cal_alt_re})\b", call))
+        for call in barmark_calls
+    )
+    xaxis_body = _extract_brace_block(chart_body, r"\.chartXAxis\b")
+    stride_calls = _extract_paren_calls(xaxis_body, r"\.stride")
+    stride_has_calendar = bool(stride_calls) and all(
+        bool(re.search(rf"\bcalendar\s*:\s*(?:{cal_alt_re})\b", call))
+        for call in stride_calls
+    )
+    chart_env_tz = bool(
+        re.search(r"\.environment\(\s*\\\.timeZone\s*,\s*timeZone\s*\)", chart_body)
+        and re.search(rf"\.environment\(\s*\\\.calendar\s*,\s*(?:{cal_alt_re})\s*\)", chart_body)
+    )
+    results.append(InvariantResult(
+        id="ios.usage_charts_explicit_calendar_and_timezone",
+        island="ios-ux-a11y",
+        severity="P1",
+        passed=chart_cal_sets_tz and barmark_has_calendar and stride_has_calendar and chart_env_tz,
+        summary="UsageDailyTrendChart sets chartCalendar.timeZone = timeZone and passes it to BarMark, chartXAxis .stride, and Chart environment",
+        evidence=[
+            msg for msg, ok in [
+                ("UsageView.swift::UsageDailyTrendChart.chartCalendar missing `.timeZone = timeZone`", chart_cal_sets_tz),
+                ("UsageView.swift::UsageDailyTrendChart BarMark missing `calendar: <chartCalendar>`", barmark_has_calendar),
+                ("UsageView.swift::UsageDailyTrendChart .chartXAxis .stride missing `calendar: <chartCalendar>`", stride_has_calendar),
+                ("UsageView.swift::UsageDailyTrendChart missing `.environment(\\.timeZone, timeZone)` and `.environment(\\.calendar, <chartCalendar>)`", chart_env_tz),
             ] if not ok
         ],
     ))
@@ -1006,6 +1486,59 @@ def check_web_and_infra_invariants(repo: Path) -> list[InvariantResult]:
                 ("Dockerfile rust-runtime stage missing USER blackbox", rust_non_root),
                 ("docker-compose.yml blackbox-storage-init missing user: '0:0', ./storage:/app/storage, or chown -R 10001:10001 /app/storage", init_valid),
                 (f"docker-compose.yml services missing blackbox-storage-init service_completed_successfully dependency: {', '.join(missing_storage_deps)}", len(missing_storage_deps) == 0),
+            ] if not ok
+        ],
+    ))
+
+    # 12. Promoted (Season 2 Gen 19 Critic Catch): Admin task-default clear locks row FOR UPDATE, guards audit on rows_affected, and renders clearError inside AlertDialogContent
+    admin_prod_clean = _strip_code_comments(
+        _read_text(repo / "rust" / "crates" / "api-shell" / "src" / "public_api" / "admin.rs").split("#[cfg(test)]", 1)[0]
+    )
+    clear_detail_body = _extract_brace_block(
+        admin_prod_clean,
+        r"\bfn\s+admin_model_task_default_detail_for_clear_query\b",
+    )
+    audit_guard_fn_body = _extract_brace_block(
+        admin_prod_clean,
+        r"\bfn\s+should_audit_task_default_clear\b",
+    )
+    clear_fn_body = _extract_brace_block(
+        admin_prod_clean,
+        r"\bpub\s+async\s+fn\s+clear_admin_model_task_default\b",
+    )
+    clear_has_for_update = bool(re.search(r"FOR\s+UPDATE\s+OF\s+defaults\b", clear_detail_body, re.I))
+    clear_uses_locked_detail = "admin_model_task_default_detail_for_clear_query()" in clear_fn_body
+    audit_guard_checks_rows = bool(re.search(r"\brows_affected\s*(?:==\s*1|>\s*0)\b", audit_guard_fn_body))
+    guard_pos = clear_fn_body.find("should_audit_task_default_clear(deleted.rows_affected())")
+    audit_pos = clear_fn_body.find("admin_model_task_default_clear_audit_insert_query()")
+    clear_guards_audit = guard_pos != -1 and audit_pos != -1 and guard_pos < audit_pos
+
+    task_defaults_tsx = _strip_code_comments(
+        _read_text(fe_src / "components" / "admin" / "model-task-defaults-section.tsx")
+    )
+    dialog_bodies = re.findall(r"<AlertDialogContent\b[\s\S]*?</AlertDialogContent>", task_defaults_tsx)
+    clear_error_in_dialog = any(
+        ("clearError" in body and "clearDefaultFailed" in body) for body in dialog_bodies
+    )
+    results.append(InvariantResult(
+        id="web.admin_task_default_clear_lock_and_dialog_alert",
+        island="web-admin-ops",
+        severity="P1",
+        passed=(
+            clear_has_for_update
+            and clear_uses_locked_detail
+            and audit_guard_checks_rows
+            and clear_guards_audit
+            and clear_error_in_dialog
+        ),
+        summary="Admin task-default clear locks row FOR UPDATE OF defaults, guards audit on rows_affected == 1, and renders clearError inside AlertDialogContent",
+        evidence=[
+            msg for msg, ok in [
+                ("admin.rs::admin_model_task_default_detail_for_clear_query missing `FOR UPDATE OF defaults`", clear_has_for_update),
+                ("admin.rs::clear_admin_model_task_default does not call admin_model_task_default_detail_for_clear_query()", clear_uses_locked_detail),
+                ("admin.rs::should_audit_task_default_clear does not check `rows_affected == 1` (or `> 0`)", audit_guard_checks_rows),
+                ("admin.rs::clear_admin_model_task_default missing `should_audit_task_default_clear(deleted.rows_affected())` before audit insert", clear_guards_audit),
+                ("model-task-defaults-section.tsx does not render clearError alert inside <AlertDialogContent>", clear_error_in_dialog),
             ] if not ok
         ],
     ))

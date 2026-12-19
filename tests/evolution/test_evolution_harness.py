@@ -345,9 +345,9 @@ class TestPromotedAndCalibratedInvariants(unittest.TestCase):
                 return r
         raise AssertionError(f"Invariant not found: {inv_id}")
 
-    def test_real_repo_passes_all_40_invariants(self) -> None:
+    def test_real_repo_passes_all_48_invariants(self) -> None:
         report = invariants.run_all_invariants(REPO_ROOT)
-        self.assertEqual(report["total"], 40)
+        self.assertEqual(report["total"], 48)
         failed = [c["id"] for c in report["checks"] if not c["passed"]]
         self.assertEqual(failed, [], f"Unexpected failing invariants on repo: {failed}")
 
@@ -760,6 +760,582 @@ export async function logoutAllSessions(): Promise<void> {
             )
             res2 = invariants.check_web_and_infra_invariants(repo)
             self.assertFalse(self._find_check(res2, "infra.compose_prod_storage_init_for_non_root").passed)
+
+    def test_season2_rust_social_notifications_and_quota_invariants_isolated_single_faults(self) -> None:
+        good_notif = (
+            'pub(crate) const CLAIM_PENDING_DELIVERY_SQL: &str =\n'
+            '    "SELECT n.id FROM bark_notification_deliveries n LEFT JOIN social_generation_tasks t ON t.job_id=n.task_id";\n'
+        )
+        good_sched = (
+            "async fn schedule_character() {\n"
+            "    let _ = sqlx::query_scalar(MOMENT_DAILY_QUOTA_QUERY);\n"
+            "}\n"
+            'pub(crate) const MOMENT_DAILY_QUOTA_QUERY: &str =\n'
+            '    "SELECT (SELECT COUNT(*) FROM ai_moments WHERE user_id=$1 AND character_id=$2 AND trigger_type <> \'user\') + (SELECT COUNT(*) FROM social_generation_tasks)";\n'
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(repo, "rust/crates/api-shell/src/social_notifications.rs", good_notif)
+            self._write(repo, "rust/crates/api-shell/src/social_scheduler.rs", good_sched)
+            res = invariants.check_rust_security_and_reliability(repo)
+            self.assertTrue(self._find_check(res, "reliability.rust_social_notifications_job_id_join").passed)
+            self.assertTrue(self._find_check(res, "reliability.rust_social_quota_excludes_user_moments").passed)
+
+            # Single fault 1: t.id = n.task_id in CLAIM_PENDING_DELIVERY_SQL -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_notifications.rs",
+                good_notif.replace("t.job_id=n.task_id", "t.id=n.task_id"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_notifications_job_id_join",
+                ).passed
+            )
+
+            # Single fault 2: different alias s.id = n.task_id elsewhere in prod code -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_notifications.rs",
+                good_notif + 'const OTHER: &str = "LEFT JOIN social_generation_tasks s ON s.id = n.task_id";\n',
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_notifications_job_id_join",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/social_notifications.rs", good_notif)
+
+            # Single fault 3: quota omits AND trigger_type <> 'user' -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_scheduler.rs",
+                good_sched.replace(" AND trigger_type <> 'user'", ""),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_quota_excludes_user_moments",
+                ).passed
+            )
+
+            # Single fault 4: quota uses OR trigger_type <> 'user' instead of AND -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_scheduler.rs",
+                good_sched.replace("AND trigger_type <> 'user'", "OR trigger_type <> 'user'"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_quota_excludes_user_moments",
+                ).passed
+            )
+
+            # Single fault 5: schedule_character stops using MOMENT_DAILY_QUOTA_QUERY -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_scheduler.rs",
+                good_sched.replace("sqlx::query_scalar(MOMENT_DAILY_QUOTA_QUERY)", 'sqlx::query_scalar("SELECT 0")'),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_quota_excludes_user_moments",
+                ).passed
+            )
+
+    def test_season2_rust_social_generation_params_and_gemini_budget_isolated_single_faults(self) -> None:
+        good_sg = """
+pub(crate) fn social_generation_options(generation: &Cfg) -> Opts {
+    Opts {
+        presence_penalty: generation.presence_penalty,
+        frequency_penalty: generation.frequency_penalty,
+        seed: generation.seed,
+        top_k: generation.top_k,
+        reasoning_budget: generation.reasoning_budget,
+        reasoning_enabled: generation.reasoning_enabled,
+        response_format: generation.response_format.as_ref(),
+        parallel_tool_calls: generation.parallel_tool_calls,
+    }
+}
+pub(crate) fn social_usage_request(generation: Cfg) -> Req {
+    Req {
+        presence_penalty: generation.presence_penalty,
+        frequency_penalty: generation.frequency_penalty,
+        seed: generation.seed,
+        top_k: generation.top_k,
+        reasoning_budget: generation.reasoning_budget,
+        reasoning_enabled: generation.reasoning_enabled,
+        response_format: generation.response_format,
+        parallel_tool_calls: generation.parallel_tool_calls,
+    }
+}
+#[async_trait]
+impl SocialTextModel for GatewaySocialTextModel<'_> {
+    async fn generate(&self) {
+        let _ = social_generation_options(&generation);
+        let _ = social_usage_request(generation);
+        // Trailing distraction fields to ensure brace-scoped function extraction does not leak:
+        let _ = Other { seed: generation.seed, response_format: generation.response_format };
+    }
+}
+"""
+        good_tr = """
+match kind {
+    AdapterKind::Gemini => {
+        if let Some(reasoning_budget) = options.reasoning_budget {
+            thinking_config["thinkingBudget"] = serde_json::json!(reasoning_budget);
+        } else if options.thinking_mode == "enabled" {
+            thinking_config["thinkingBudget"] = serde_json::json!(-1);
+        } else if options.thinking_mode == "disabled" {
+            thinking_config["thinkingBudget"] = serde_json::json!(0);
+        }
+    }
+    AdapterKind::Claude => {}
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(repo, "rust/crates/api-shell/src/social_generation.rs", good_sg)
+            self._write(repo, "rust/crates/provider-gateway/src/text_runtime.rs", good_tr)
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_generation_extended_params_and_gemini_budget",
+                ).passed
+            )
+
+            # Single fault 1: social_generation_options sets response_format: None -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_generation.rs",
+                good_sg.replace("response_format: generation.response_format.as_ref(),", "response_format: None,"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_generation_extended_params_and_gemini_budget",
+                ).passed
+            )
+
+            # Single fault 2: social_usage_request sets seed: None (even though impl block later has seed: generation.seed!) -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_generation.rs",
+                good_sg.replace("        seed: generation.seed,\n        top_k: generation.top_k,\n        reasoning_budget: generation.reasoning_budget,\n        reasoning_enabled: generation.reasoning_enabled,\n        response_format: generation.response_format,", "        seed: None,\n        top_k: generation.top_k,\n        reasoning_budget: generation.reasoning_budget,\n        reasoning_enabled: generation.reasoning_enabled,\n        response_format: generation.response_format,"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_generation_extended_params_and_gemini_budget",
+                ).passed
+            )
+
+            # Single fault 3: generate() stops calling social_usage_request -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_generation.rs",
+                good_sg.replace("let _ = social_usage_request(generation);", ""),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_generation_extended_params_and_gemini_budget",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/social_generation.rs", good_sg)
+
+            # Single fault 4: Gemini checks thinking_mode == "enabled" before reasoning_budget -> FAIL
+            flipped_tr = """
+match kind {
+    AdapterKind::Gemini => {
+        if options.thinking_mode == "enabled" {
+            thinking_config["thinkingBudget"] = serde_json::json!(-1);
+        } else if let Some(reasoning_budget) = options.reasoning_budget {
+            thinking_config["thinkingBudget"] = serde_json::json!(reasoning_budget);
+        }
+    }
+    AdapterKind::Claude => {}
+}
+"""
+            self._write(repo, "rust/crates/provider-gateway/src/text_runtime.rs", flipped_tr)
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_generation_extended_params_and_gemini_budget",
+                ).passed
+            )
+
+            # Single fault 5: Gemini has a subsequent unconditional thinkingBudget = -1 clobber -> FAIL
+            clobber_tr = good_tr.replace(
+                'thinking_config["thinkingBudget"] = serde_json::json!(0);\n        }',
+                'thinking_config["thinkingBudget"] = serde_json::json!(0);\n        }\n        if options.thinking_mode == "enabled" { thinking_config["thinkingBudget"] = serde_json::json!(-1); }',
+            )
+            self._write(repo, "rust/crates/provider-gateway/src/text_runtime.rs", clobber_tr)
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_generation_extended_params_and_gemini_budget",
+                ).passed
+            )
+
+    def test_season2_rust_export_ai_characters_and_cte_cycle_guard_isolated_single_faults(self) -> None:
+        good_cte = (
+            '"WITH RECURSIVE effective_active_messages AS ('
+            "SELECT root.id, ARRAY[root.id] FROM chat_messages root "
+            "UNION ALL SELECT parent.id, child.path || parent.id FROM chat_messages parent "
+            "WHERE NOT (parent.id = ANY(child.path))) "
+            'SELECT * FROM effective_active_messages"'
+        )
+        good_conv = (
+            f"fn search_conversation_messages_sql() -> &'static str {{ {good_cte} }}\n"
+            f"fn list_bookmarks_sql() -> &'static str {{ {good_cte} }}\n"
+            'fn export_conversation_meta_sql() -> &\'static str { "SELECT c.id FROM conversations c JOIN ai_characters ch ON ch.id = c.character_id" }\n'
+            f"fn export_active_messages_sql() -> &'static str {{ {good_cte} }}\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(repo, "rust/crates/api-shell/src/public_api/conversations.rs", good_conv)
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_export_joins_ai_characters_and_cte_cycle_guard",
+                ).passed
+            )
+
+            # Single fault 1: bare JOIN characters -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                good_conv.replace("JOIN ai_characters", "JOIN characters"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_export_joins_ai_characters_and_cte_cycle_guard",
+                ).passed
+            )
+
+            # Single fault 2: list_bookmarks_sql drops CTE -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                good_conv.replace(
+                    f"fn list_bookmarks_sql() -> &'static str {{ {good_cte} }}",
+                    'fn list_bookmarks_sql() -> &\'static str { "SELECT * FROM chat_messages" }',
+                ),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_export_joins_ai_characters_and_cte_cycle_guard",
+                ).passed
+            )
+
+            # Single fault 3: search_conversation_messages_sql drops cycle guard NOT (parent.id = ANY(child.path)) -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                good_conv.replace("WHERE NOT (parent.id = ANY(child.path))", "WHERE TRUE", 1),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_export_joins_ai_characters_and_cte_cycle_guard",
+                ).passed
+            )
+
+            # Single fault 4: export_active_messages_sql drops child.path || parent.id -> FAIL
+            parts = good_conv.rsplit("child.path || parent.id", 1)
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/conversations.rs",
+                "child.path".join(parts),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_export_joins_ai_characters_and_cte_cycle_guard",
+                ).passed
+            )
+
+    def test_season2_ios_draft_fence_social_scope_and_usage_chart_isolated_single_faults(self) -> None:
+        valid_plist = (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<plist version="1.0"><dict>'
+            "<key>NSPhotoLibraryAddUsageDescription</key><string>Save images</string>"
+            "</dict></plist>\n"
+        )
+        good_chat_view = """
+struct ChatView: View {
+    private var canPersistDraft: Bool {
+        guard let expectedGeneration = draftCacheGeneration else { return false }
+        return appState.authState == .authenticated && appState.cacheGeneration == expectedGeneration
+    }
+    private func scheduleDraftSave(_ text: String) {
+        draftSaveTask = Task {
+            do { try await Task.sleep(for: .milliseconds(300)) } catch { return }
+            guard appState.authState == .authenticated, appState.cacheGeneration == expectedGeneration else { return }
+            chatDrafts.save(text: text, conversationId: id)
+        }
+    }
+}
+"""
+        good_social_view = """
+struct SocialGenerationView: View {
+    var body: some View {
+        let _ = "SocialGenerationScope(server: baseURL.absoluteString)" // string literal must NOT false-positive
+        let scope = SocialGenerationScope(server: ServerIdentity.storageKey(for: appState.client.baseURL), userId: userId, characterId: id, kind: kind)
+        Text(scope.key)
+    }
+}
+"""
+        good_usage_view = """
+struct UsageDailyTrendChart: View {
+    private var chartCalendar: Calendar {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = timeZone
+        return calendar
+    }
+    var body: some View {
+        let calendar = chartCalendar
+        Chart(points) { point in
+            BarMark(x: .value("日期", point.date, unit: .day, calendar: calendar), y: .value("Token", point.totalTokens))
+        }
+        .environment(\\.calendar, calendar)
+        .environment(\\.timeZone, timeZone)
+        .chartXAxis {
+            AxisMarks(values: .stride(by: .day, count: 5, calendar: calendar)) { _ in }
+        }
+        .chartYAxis {
+            AxisMarks(values: .stride(by: 1000)) { _ in }
+        }
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(repo, "ios/BlackBox/Info-Dev.plist", valid_plist)
+            self._write(repo, "ios/BlackBox/Info-Prod.plist", valid_plist)
+            self._write(repo, "ios/BlackBox/Chat/ChatView.swift", good_chat_view)
+            self._write(repo, "ios/BlackBox/Social/SocialGenerationView.swift", good_social_view)
+            self._write(repo, "ios/BlackBox/Profile/UsageView.swift", good_usage_view)
+            res_ok = invariants.check_ios_invariants(repo)
+            self.assertTrue(self._find_check(res_ok, "ios.chat_draft_logout_fence_and_photo_plist").passed)
+            self.assertTrue(self._find_check(res_ok, "ios.social_generation_scope_canonical_server_key").passed)
+            self.assertTrue(self._find_check(res_ok, "ios.usage_charts_explicit_calendar_and_timezone").passed)
+
+            # Draft/Plist single fault 1: Info-Dev.plist has key ONLY inside XML comment -> FAIL
+            commented_plist = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<plist version="1.0"><dict>'
+                "<!-- <key>NSPhotoLibraryAddUsageDescription</key><string>Commented</string> -->"
+                "</dict></plist>\n"
+            )
+            self._write(repo, "ios/BlackBox/Info-Dev.plist", commented_plist)
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_draft_logout_fence_and_photo_plist").passed
+            )
+            self._write(repo, "ios/BlackBox/Info-Dev.plist", valid_plist)
+
+            # Draft/Plist single fault 2: Info-Prod.plist puts key inside nested <dict> -> FAIL
+            nested_plist = (
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                '<plist version="1.0"><dict>'
+                "<key>NSAppTransportSecurity</key><dict>"
+                "<key>NSPhotoLibraryAddUsageDescription</key><string>Nested!</string>"
+                "</dict></dict></plist>\n"
+            )
+            self._write(repo, "ios/BlackBox/Info-Prod.plist", nested_plist)
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_draft_logout_fence_and_photo_plist").passed
+            )
+            self._write(repo, "ios/BlackBox/Info-Prod.plist", valid_plist)
+
+            # Draft/Plist single fault 3: canPersistDraft omits cacheGeneration -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Chat/ChatView.swift",
+                good_chat_view.replace(
+                    "return appState.authState == .authenticated && appState.cacheGeneration == expectedGeneration",
+                    "return appState.authState == .authenticated",
+                ),
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_draft_logout_fence_and_photo_plist").passed
+            )
+
+            # Draft/Plist single fault 4: scheduleDraftSave omits post-sleep guard -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Chat/ChatView.swift",
+                good_chat_view.replace(
+                    "guard appState.authState == .authenticated, appState.cacheGeneration == expectedGeneration else { return }",
+                    "",
+                ),
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.chat_draft_logout_fence_and_photo_plist").passed
+            )
+            self._write(repo, "ios/BlackBox/Chat/ChatView.swift", good_chat_view)
+
+            # SocialGenerationScope single fault 1: SocialGenerationScope.init(server: baseURL.absoluteString, ...) -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Moments/MomentsFeedView.swift",
+                "let s = SocialGenerationScope.init(server: appState.client.baseURL.absoluteString, userId: u, characterId: c, kind: k)\n",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.social_generation_scope_canonical_server_key").passed
+            )
+
+            # SocialGenerationScope single fault 2: server: rawVar while ServerIdentity.storageKey appears in wrong arg -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Moments/MomentsFeedView.swift",
+                "let s = SocialGenerationScope(server: rawHost, userId: ServerIdentity.storageKey(for: url), characterId: c, kind: k)\n",
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.social_generation_scope_canonical_server_key").passed
+            )
+            (repo / "ios/BlackBox/Moments/MomentsFeedView.swift").unlink()
+
+            # UsageDailyTrendChart single fault 1: chartCalendar omits `.timeZone = timeZone` -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Profile/UsageView.swift",
+                good_usage_view.replace("calendar.timeZone = timeZone", ""),
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.usage_charts_explicit_calendar_and_timezone").passed
+            )
+
+            # UsageDailyTrendChart single fault 2: BarMark passes calendar: .current instead of chartCalendar -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Profile/UsageView.swift",
+                good_usage_view.replace("unit: .day, calendar: calendar", "unit: .day, calendar: .current"),
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.usage_charts_explicit_calendar_and_timezone").passed
+            )
+
+            # UsageDailyTrendChart single fault 3: chartXAxis .stride drops calendar: -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Profile/UsageView.swift",
+                good_usage_view.replace("count: 5, calendar: calendar", "count: 5"),
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.usage_charts_explicit_calendar_and_timezone").passed
+            )
+
+            # UsageDailyTrendChart single fault 4: .environment(\.timeZone, timeZone) dropped -> FAIL
+            self._write(
+                repo,
+                "ios/BlackBox/Profile/UsageView.swift",
+                good_usage_view.replace(".environment(\\.timeZone, timeZone)", ""),
+            )
+            self.assertFalse(
+                self._find_check(invariants.check_ios_invariants(repo), "ios.usage_charts_explicit_calendar_and_timezone").passed
+            )
+
+    def test_season2_web_admin_task_default_clear_lock_and_dialog_alert_isolated_single_faults(self) -> None:
+        good_admin = """
+fn admin_model_task_default_detail_for_clear_query() -> &'static str {
+    "SELECT defaults.task_type FROM admin_model_task_defaults AS defaults WHERE defaults.task_type = $1 LIMIT 1 FOR UPDATE OF defaults"
+}
+fn should_audit_task_default_clear(rows_affected: u64) -> bool {
+    rows_affected == 1
+}
+pub async fn clear_admin_model_task_default() {
+    let _ = sqlx::query(admin_model_task_default_detail_for_clear_query());
+    if should_audit_task_default_clear(deleted.rows_affected()) {
+        let _ = sqlx::query(admin_model_task_default_clear_audit_insert_query());
+    }
+}
+"""
+        good_tsx = """
+export function Section() {
+  return (
+    <AlertDialogContent>
+      {clearError ? <Alert title={t("clearDefaultFailed")} detail={clearError} /> : null}
+    </AlertDialogContent>
+  );
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(repo, "rust/crates/api-shell/src/public_api/admin.rs", good_admin)
+            self._write(repo, "frontend/src/components/admin/model-task-defaults-section.tsx", good_tsx)
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "web.admin_task_default_clear_lock_and_dialog_alert",
+                ).passed
+            )
+
+            # Single fault 1: missing FOR UPDATE OF defaults -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/admin.rs",
+                good_admin.replace(" FOR UPDATE OF defaults", ""),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "web.admin_task_default_clear_lock_and_dialog_alert",
+                ).passed
+            )
+
+            # Single fault 2: should_audit_task_default_clear always returns true -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/admin.rs",
+                good_admin.replace("rows_affected == 1", "true"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "web.admin_task_default_clear_lock_and_dialog_alert",
+                ).passed
+            )
+
+            # Single fault 3: clear_admin_model_task_default removes guard call -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/admin.rs",
+                good_admin.replace("if should_audit_task_default_clear(deleted.rows_affected())", "if true"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "web.admin_task_default_clear_lock_and_dialog_alert",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/public_api/admin.rs", good_admin)
+
+            # Single fault 4: clearError rendered outside AlertDialogContent -> FAIL
+            bad_tsx = """
+export function Section() {
+  return (
+    <div>
+      {clearError ? <Alert title={t("clearDefaultFailed")} detail={clearError} /> : null}
+      <AlertDialogContent><AlertDialogFooter /></AlertDialogContent>
+    </div>
+  );
+}
+"""
+            self._write(repo, "frontend/src/components/admin/model-task-defaults-section.tsx", bad_tsx)
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_web_and_infra_invariants(repo),
+                    "web.admin_task_default_clear_lock_and_dialog_alert",
+                ).passed
+            )
 
 
 if __name__ == "__main__":
