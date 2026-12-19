@@ -342,9 +342,9 @@
         "make check-ios-contract",
         "make test-ios"
       ],
-      "status": "open",
-      "generation_id": null,
-      "commit_sha": null
+      "status": "done",
+      "generation_id": 20,
+      "commit_sha": "8b7129d0"
     },
     {
       "id": "EVO-S2-04",

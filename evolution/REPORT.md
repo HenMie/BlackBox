@@ -1,10 +1,10 @@
 # BlackBox EvoLoop — Autonomous Self-Evolution Report
 
-- **Generated**: `2026-12-20T01:33:45+08:00`
-- **Generations Logged**: `20` (`BASELINE`: 1, `KEEP`: 18, `META`: 1, `REVERT`: 0)
-- **Fitness Trajectory**: `293.13` → **`967.75`** / `1000.00` (**`+674.62`**)
+- **Generated**: `2026-12-20T01:44:42+08:00`
+- **Generations Logged**: `21` (`BASELINE`: 1, `KEEP`: 19, `META`: 1, `REVERT`: 0)
+- **Fitness Trajectory**: `293.13` → **`975.80`** / `1000.00` (**`+682.67`**)
 - **Mechanical Invariants**: **`40/40`** passing (`P0=0`, `P1=0`, `P2=0`)
-- **Backlog Closure**: **`19/21`** verified closed (2 remaining)
+- **Backlog Closure**: **`20/21`** verified closed (1 remaining)
 
 ## Generation Ledger
 
@@ -30,6 +30,7 @@
 | 17 | `EVO-S2-05` | `ios-ux-a11y` | **KEEP** | 951.62 | +16.15 | 40/40 | 889 | `5adb81cc` | Shipped zero-migration two-way user moments (POST /moments, DELETE moment/interaction, AI quota exclusion), MomentCardView media grid with retryable failed tiles, ComposeUserMomentSheet with retry upload cache, Diary search/delete/atomic ON CONFLICT force-regen/prev-next/share, Calendar month wheel/non-flashing switch/error recovery/30-day upcoming anniversaries/future-date guard, and unified SocialGenerationScope server key; XHigh Critic caught 6 blockers fixed before merge. |
 | 18 | `EVO-S2-06` | `ios-ux-a11y` | **KEEP** | 959.68 | +8.06 | 40/40 | 895 | `e4381196` | Shipped Usage SwiftUI Charts daily trend + 7/30/90d range + task filter + paginated ledger, Media Gallery & storage overview (GET /media/summary), display_settings chat timestamps, vision task model slot, Quick Chat shortcut, idempotent POST /characters, and multi-identity top-bar switcher (XHigh Critic caught 6 blockers across 2 rounds; all fixed, 895 tests & 40/40 invariants green). |
 | 19 | `EVO-S2-07` | `web-admin-ops` | **KEEP** | 967.75 | +8.07 | 40/40 | 911 | `d4149f6a` | Upgraded Web Admin Console with 7/30d platform usage & social pipeline health summary, user detail diagnostics & audited force-logout, provider/model impact counts + explicit task-default clearing + dual-channel status badges, and URL-shareable error/audit log triage with JSON export and quick-filter presets (XHigh Critic caught 3 blockers; all fixed, 911 tests & 40/40 invariants green). |
+| 20 | `EVO-S2-03` | `ios-core` | **KEEP** | 975.80 | +8.05 | 40/40 | 925 | `8b7129d0` | Shipped server-side active-branch chat search (GET /messages/search), metadata-backed keepsake bookmarks (PATCH bookmark + GET bookmarks), single-chat Markdown/JSON export (GET /export), archived conversations view + swipe archive/restore, in-place user/assistant message text edit without forced regen, and per-chat capability-gated quick tuning sheet (XHigh Critic caught 2 critical blockers — JOIN ai_characters & active-branch bookmark CTE — both fixed, 925 tests & 40/40 invariants green). |
 
 ## Backlog Status
 
@@ -50,7 +51,7 @@
 | `EVO-META-01` | `P1` | `meta-harness` | **done** | 13 | `bc59fd01` | Meta-Harness Evolution: promote Wave 1-3 root causes into permanent invariants, verify isolated-worktree autonomous KEEP/REVERT/anti-gaming loop, and run live Postgres-backed backend tests |
 | `EVO-S2-01` | `P0` | `rust-reliability` | **done** | 14 | `32993a2e` | Season 2 Backend Reliability & Observability: fix P0 social_notifications t.job_id worker crasher, wire 8 extended social sampling params, record backend 5xx & iOS error-report source, and audit admin username edits |
 | `EVO-S2-02` | `P0` | `ios-core` | **done** | 15 | `35874de6` | Season 2 iOS Chat Craft Polish: persistent per-conversation drafts with list preview, non-destructive refresh merging, ScrollViewReader + floating jump-to-bottom pill, Markdown assistant bubbles, zoomable fullscreen pan/save/share, generation_config preservation on model switch, and Chat-to-CharacterDetail nav & avatar sync |
-| `EVO-S2-03` | `P0` | `ios-core` | **open** | - | - | Season 2 Feature #1 — Server-Side Chat Search, Message Bookmarks (Keepsakes), Conversation Archiving, Single-Chat Export, In-Place Edit & Per-Chat Quick Tuning |
+| `EVO-S2-03` | `P0` | `ios-core` | **done** | 20 | `8b7129d0` | Season 2 Feature #1 — Server-Side Chat Search, Message Bookmarks (Keepsakes), Conversation Archiving, Single-Chat Export, In-Place Edit & Per-Chat Quick Tuning |
 | `EVO-S2-04` | `P0` | `ios-core` | **done** | 16 | `be5be114` | Season 2 Feature #2 — Transparent Memory 2.0: Mental Models ('TA 眼中的我'), Semantic Recall/Reflect ('问问 TA 记得什么'), Source/Type Filter Ribbon, Forgotten-Memory Restore Bin, and Real Async Operation Polling |
 | `EVO-S2-05` | `P1` | `ios-ux-a11y` | **done** | 17 | `5adb81cc` | Season 2 Feature #3 — Two-Way Moments (User-Authored Moments + Media Grid Rendering + Delete), Plus Diary/Calendar Experience Polish & Upcoming Anniversary Countdown |
 | `EVO-S2-06` | `P1` | `ios-ux-a11y` | **done** | 18 | `e4381196` | Season 2 Profile, Usage Trend Chart, Media Gallery, Display Settings, Vision Model & Multi-Identity Polish |
