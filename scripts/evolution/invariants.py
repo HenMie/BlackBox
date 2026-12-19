@@ -942,6 +942,179 @@ def check_rust_security_and_reliability(repo: Path) -> list[InvariantResult]:
         evidence=["rust/crates/api-shell/src/social_scheduler.rs missing `AND trigger_type <> 'user'` in ai_moments subquery of MOMENT_DAILY_QUOTA_QUERY or unused in schedule_character"] if not quota_excludes_user else [],
     ))
 
+    def _prod_before_mod_tests(path: Path) -> str:
+        raw = _read_text(path)
+        return _strip_code_comments(
+            re.split(
+                r"(?m)^#\[cfg\(test\)\](?:\s*#\[[^\]]*\])*\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+tests\b",
+                raw,
+                maxsplit=1,
+            )[0]
+        )
+
+    def _extract_fn_body(text: str, fn_pattern: str) -> str:
+        m = re.search(fn_pattern, text)
+        if not m:
+            return ""
+        mask = _code_span_mask(text)
+        idx = text.find("(", m.end())
+        while idx != -1 and not mask[idx]:
+            idx = text.find("(", idx + 1)
+        if idx == -1:
+            return ""
+        depth = 0
+        pos = idx
+        while pos < len(text):
+            if mask[pos]:
+                ch = text[pos]
+                if ch == "(":
+                    depth += 1
+                elif ch == ")":
+                    depth -= 1
+                    if depth == 0:
+                        pos += 1
+                        break
+            pos += 1
+        brace = text.find("{", pos)
+        while brace != -1 and not mask[brace]:
+            brace = text.find("{", brace + 1)
+        if brace == -1:
+            return ""
+        bdepth = 0
+        end = brace
+        while end < len(text):
+            if mask[end]:
+                ch = text[end]
+                if ch == "{":
+                    bdepth += 1
+                elif ch == "}":
+                    bdepth -= 1
+                    if bdepth == 0:
+                        return text[brace : end + 1]
+            end += 1
+        return ""
+
+    # 20. Promoted (Live Debug Fix #1): Manual Hindsight retain omits update_mode when non-null document_id is absent
+    memory_prod = _prod_before_mod_tests(api_shell / "public_api" / "memory.rs")
+    manual_retain_body = _extract_fn_body(memory_prod, r"\bfn\s+manual_memory_retain_body\b")
+    create_manual_body = _extract_fn_body(memory_prod, r"\bpub\s+async\s+fn\s+create_manual_memory\b")
+    has_manual_retain_fn = bool(manual_retain_body)
+    create_calls_manual_retain = "manual_memory_retain_body(" in create_manual_body
+    manual_retain_has_non_null_doc_id = bool(
+        re.search(r'"document_id"\s*:\s*(?!null\b|None\b)\S', manual_retain_body)
+    )
+    manual_retain_sets_update_mode_without_doc_id = (
+        not manual_retain_has_non_null_doc_id
+        and '"update_mode"' in manual_retain_body
+    )
+    results.append(InvariantResult(
+        id="reliability.rust_hindsight_manual_memory_no_append_without_doc_id",
+        island="rust-reliability",
+        severity="P0",
+        passed=(
+            has_manual_retain_fn
+            and create_calls_manual_retain
+            and not manual_retain_sets_update_mode_without_doc_id
+        ),
+        summary="memory::create_manual_memory uses manual_memory_retain_body and never sets update_mode without a non-null document_id (Hindsight 0.9+ requirement)",
+        evidence=[
+            msg for msg, ok in [
+                ("public_api/memory.rs missing manual_memory_retain_body()", has_manual_retain_fn),
+                ("public_api/memory.rs::create_manual_memory does not call manual_memory_retain_body()", create_calls_manual_retain),
+                ("public_api/memory.rs::manual_memory_retain_body references \"update_mode\" without a non-null \"document_id\"", not manual_retain_sets_update_mode_without_doc_id),
+            ] if not ok
+        ],
+    ))
+
+    # 21. Promoted (Live Debug Fix #4 & Critic Hardening): Social worker wakes immediately via resilient bounded BRPOP + post-commit best-effort notifications
+    social_worker_prod = _prod_before_mod_tests(api_shell / "social_worker.rs")
+    receive_blocking_body = _extract_brace_block(social_worker_prod, r"\bpub\s+async\s+fn\s+receive_blocking\b")
+    wait_consume_body = _extract_brace_block(social_worker_prod, r"\bpub\s+async\s+fn\s+wait_and_consume_once\b")
+    notify_task_body = _extract_brace_block(social_worker_prod, r"\bpub\s+async\s+fn\s+notify_task_best_effort\b")
+    backend_runtime_prod = _prod_before_mod_tests(api_shell / "backend_runtime.rs")
+    domain_worker_body = _extract_brace_block(backend_runtime_prod, r"\basync\s+fn\s+run_moments_diary_domain_worker\b")
+    diary_prod = _prod_before_mod_tests(api_shell / "public_api" / "diary.rs")
+    moments_prod = _prod_before_mod_tests(api_shell / "public_api" / "moments.rs")
+    social_api_prod = _prod_before_mod_tests(api_shell / "public_api" / "social.rs")
+    social_sched_prod_full = _prod_before_mod_tests(api_shell / "social_scheduler.rs")
+    gen_diary_body = _extract_brace_block(diary_prod, r"\bpub\s+async\s+fn\s+generate_diary\b")
+    gen_moment_body = _extract_brace_block(moments_prod, r"\bpub\s+async\s+fn\s+generate_moment\b")
+    comment_moment_body = _extract_brace_block(moments_prod, r"\bpub\s+async\s+fn\s+comment_on_moment\b")
+    retry_social_body = _extract_brace_block(social_api_prod, r"\bpub\s+async\s+fn\s+retry_social_task\b")
+    sched_run_body = _extract_brace_block(social_sched_prod_full, r"\bpub\s+async\s+fn\s+run\b")
+
+    brpop_var_match = re.search(r"\blet\s+(\w+)\s*=\s*brpop_timeout_secs\s*\(", receive_blocking_body)
+    brpop_var = brpop_var_match.group(1) if brpop_var_match else ""
+    sw_brpop_ok = bool(
+        brpop_var
+        and re.search(rf"\.brpop\s*\([^,]+,\s*{re.escape(brpop_var)}\s*\)", receive_blocking_body)
+        and ".set_connection_timeout(" in receive_blocking_body
+        and ".set_response_timeout(" in receive_blocking_body
+    )
+    wait_id_match = re.search(
+        r"\blet\s+Some\(\s*(\w+)\s*\)\s*=\s*queue\.receive_blocking\s*\(",
+        wait_consume_body,
+    )
+    wait_id_var = wait_id_match.group(1) if wait_id_match else ""
+    sw_wait_consume_ok = bool(
+        wait_id_var
+        and re.search(rf"\bexecute_received_task\s*\(\s*state\s*,\s*{re.escape(wait_id_var)}\s*\)", wait_consume_body)
+    )
+    queued_guard_match = re.search(
+        r"if\s+task\.status\s*!=\s*SocialTaskStatus::Queued\s*\{\s*return\s*;\s*\}",
+        notify_task_body,
+    )
+    notify_call_idx = notify_task_body.find("notify_queue_best_effort(")
+    sw_notify_queued_guard = bool(
+        queued_guard_match and notify_call_idx > queued_guard_match.end()
+    )
+    worker_uses_brpop = bool(
+        "wait_and_consume_once(" in domain_worker_body
+        and "SERVICE_UNAVAILABLE" in domain_worker_body
+        and not re.search(r"\bsleep\s*\(\s*cadence\.idle_wait\s*\(", domain_worker_body)
+    )
+
+    def _notifies_after(fn_body: str, anchor_pattern: str) -> bool:
+        anchor = re.search(anchor_pattern, fn_body)
+        notify = re.search(r"\bnotify_task_best_effort\s*\(", fn_body)
+        return bool(anchor and notify and notify.start() > anchor.end())
+
+    endpoints_notify = (
+        _notifies_after(gen_diary_body, r"tx\.commit\(\)\.await\?")
+        and _notifies_after(gen_moment_body, r"tx\.commit\(\)\.await\?")
+        and _notifies_after(comment_moment_body, r"tx\.commit\(\)\.await\?")
+        and _notifies_after(retry_social_body, r"retry_task\s*\(")
+    )
+    sched_created_block = _extract_brace_block(
+        sched_run_body,
+        r'\bif\s+result\.decision\s*==\s*"created"[\s\S]*?result\.notify_queued',
+    )
+    scheduler_notifies_created = "notify_queue_best_effort(" in sched_created_block
+    results.append(InvariantResult(
+        id="reliability.rust_social_worker_fast_wakeup",
+        island="rust-reliability",
+        severity="P1",
+        passed=(
+            sw_brpop_ok
+            and sw_wait_consume_ok
+            and sw_notify_queued_guard
+            and worker_uses_brpop
+            and endpoints_notify
+            and scheduler_notifies_created
+        ),
+        summary="Social worker waits on resilient bounded Redis BRPOP and all submit/retry/scheduler paths publish post-commit best-effort wakeups",
+        evidence=[
+            msg for msg, ok in [
+                ("social_worker.rs::receive_blocking missing clamped timeout_secs passed to .brpop(), set_connection_timeout(), or set_response_timeout()", sw_brpop_ok),
+                ("social_worker.rs::wait_and_consume_once missing receive_blocking() -> execute_received_task(state, id)", sw_wait_consume_ok),
+                ("social_worker.rs::notify_task_best_effort missing `if task.status != SocialTaskStatus::Queued { return; }` before notify_queue_best_effort()", sw_notify_queued_guard),
+                ("backend_runtime.rs::run_moments_diary_domain_worker missing wait_and_consume_once() + SERVICE_UNAVAILABLE fallback or still sleeps unconditionally", worker_uses_brpop),
+                ("One of diary/moments/comment/retry handlers missing post-commit notify_task_best_effort()", endpoints_notify),
+                ("social_scheduler.rs::run missing notify_queue_best_effort() inside `if result.decision == \"created\" && result.notify_queued` block", scheduler_notifies_created),
+            ] if not ok
+        ],
+    ))
+
     return results
 
 

@@ -345,9 +345,9 @@ class TestPromotedAndCalibratedInvariants(unittest.TestCase):
                 return r
         raise AssertionError(f"Invariant not found: {inv_id}")
 
-    def test_real_repo_passes_all_48_invariants(self) -> None:
+    def test_real_repo_passes_all_50_invariants(self) -> None:
         report = invariants.run_all_invariants(REPO_ROOT)
-        self.assertEqual(report["total"], 48)
+        self.assertEqual(report["total"], 50)
         failed = [c["id"] for c in report["checks"] if not c["passed"]]
         self.assertEqual(failed, [], f"Unexpected failing invariants on repo: {failed}")
 
@@ -1334,6 +1334,180 @@ export function Section() {
                 self._find_check(
                     invariants.check_web_and_infra_invariants(repo),
                     "web.admin_task_default_clear_lock_and_dialog_alert",
+                ).passed
+            )
+
+    def test_live_debug_hindsight_manual_memory_and_social_fast_wakeup_isolated_single_faults(self) -> None:
+        good_memory = """
+fn manual_memory_retain_body(content: &str) -> serde_json::Value {
+    serde_json::json!({
+        "items": [{ "content": content, "metadata": { "source": "manual" } }],
+        "async": true
+    })
+}
+pub async fn create_manual_memory() {
+    let _ = manual_memory_retain_body("hello");
+}
+"""
+        good_social_worker = """
+impl RedisSocialTaskQueue {
+    pub async fn receive_blocking(&self, kind: SocialTaskKind, timeout: StdDuration) -> Result<Option<Uuid>, ApiError> {
+        let timeout_secs = brpop_timeout_secs(timeout);
+        let conn_config = redis::AsyncConnectionConfig::new()
+            .set_connection_timeout(BRPOP_CONNECTION_TIMEOUT)
+            .set_response_timeout(StdDuration::from_secs_f64(timeout_secs + 5.0));
+        let raw: Option<(String, String)> = connection.brpop(self.name(kind), timeout_secs).await?;
+        Ok(None)
+    }
+}
+pub async fn notify_task_best_effort(state: &AppState, task: &SocialGenerationTask) {
+    if task.status != SocialTaskStatus::Queued { return; }
+    notify_queue_best_effort(&queue, task.id, task.kind).await;
+}
+pub async fn wait_and_consume_once(config: &BackendRuntimeConfig, state: &AppState, kind: SocialTaskKind, wait: StdDuration) -> Result<bool, ApiError> {
+    let Some(id) = queue.receive_blocking(kind, wait).await? else { return Ok(false); };
+    execute_received_task(state, id).await?;
+    Ok(true)
+}
+"""
+        good_runtime = """
+async fn run_moments_diary_domain_worker() {
+    if !consumed {
+        let wait = cadence.idle_wait(Instant::now());
+        if let Err(error) = crate::social_worker::wait_and_consume_once(config, &state, social_kind, wait).await {
+            if error.status == axum::http::StatusCode::SERVICE_UNAVAILABLE {
+                tokio::time::sleep(wait.min(Duration::from_secs(1))).await;
+            }
+        }
+    }
+}
+"""
+        good_diary = "pub async fn generate_diary() { tx.commit().await?; crate::social_worker::notify_task_best_effort(&state, &task).await; }"
+        good_moments = (
+            "pub async fn generate_moment() { tx.commit().await?; crate::social_worker::notify_task_best_effort(&state, &task).await; }\n"
+            "pub async fn comment_on_moment() { tx.commit().await?; crate::social_worker::notify_task_best_effort(&state, &task).await; }\n"
+        )
+        good_social_api = "pub async fn retry_social_task() { let task = social_tasks::retry_task(pool).await?; crate::social_worker::notify_task_best_effort(&state, &task).await; }"
+        good_scheduler = """
+pub async fn run() {
+    if result.decision == "created" && result.notify_queued {
+        crate::social_worker::notify_queue_best_effort(queue, task_id, result.kind).await;
+    }
+}
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            self._write(repo, "rust/crates/api-shell/src/public_api/memory.rs", good_memory)
+            self._write(repo, "rust/crates/api-shell/src/social_worker.rs", good_social_worker)
+            self._write(repo, "rust/crates/api-shell/src/backend_runtime.rs", good_runtime)
+            self._write(repo, "rust/crates/api-shell/src/public_api/diary.rs", good_diary)
+            self._write(repo, "rust/crates/api-shell/src/public_api/moments.rs", good_moments)
+            self._write(repo, "rust/crates/api-shell/src/public_api/social.rs", good_social_api)
+            self._write(repo, "rust/crates/api-shell/src/social_scheduler.rs", good_scheduler)
+
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_hindsight_manual_memory_no_append_without_doc_id",
+                ).passed
+            )
+            self.assertTrue(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_worker_fast_wakeup",
+                ).passed
+            )
+
+            # Fault 1a: Hindsight manual memory reintroduces update_mode with null document_id -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/memory.rs",
+                good_memory.replace('"metadata":', '"document_id": null, "update_mode": "append", "metadata":'),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_hindsight_manual_memory_no_append_without_doc_id",
+                ).passed
+            )
+            # Fault 1b: create_manual_memory bypasses manual_memory_retain_body -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/memory.rs",
+                good_memory.replace('manual_memory_retain_body("hello")', 'serde_json::json!({})'),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_hindsight_manual_memory_no_append_without_doc_id",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/public_api/memory.rs", good_memory)
+
+            # Fault 2a: BRPOP uses literal 0 (infinite block) instead of timeout_secs -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_worker.rs",
+                good_social_worker.replace(".brpop(self.name(kind), timeout_secs)", ".brpop(self.name(kind), 0.0)"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_worker_fast_wakeup",
+                ).passed
+            )
+            # Fault 2b: wait_and_consume_once discards popped id without execute_received_task -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_worker.rs",
+                good_social_worker.replace("execute_received_task(state, id).await?;", ""),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_worker_fast_wakeup",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/social_worker.rs", good_social_worker)
+
+            # Fault 3: worker drops SERVICE_UNAVAILABLE fallback -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/backend_runtime.rs",
+                good_runtime.replace("SERVICE_UNAVAILABLE", "INTERNAL_SERVER_ERROR"),
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_worker_fast_wakeup",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/backend_runtime.rs", good_runtime)
+
+            # Fault 4: diary handler notifies BEFORE tx.commit() -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/public_api/diary.rs",
+                "pub async fn generate_diary() { crate::social_worker::notify_task_best_effort(&state, &task).await; tx.commit().await?; }",
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_worker_fast_wakeup",
+                ).passed
+            )
+            self._write(repo, "rust/crates/api-shell/src/public_api/diary.rs", good_diary)
+
+            # Fault 5: scheduler calls notify_queue_best_effort outside created+notify_queued guard -> FAIL
+            self._write(
+                repo,
+                "rust/crates/api-shell/src/social_scheduler.rs",
+                'pub async fn run() { if result.decision == "created" && result.notify_queued {} crate::social_worker::notify_queue_best_effort(queue, task_id, result.kind).await; }',
+            )
+            self.assertFalse(
+                self._find_check(
+                    invariants.check_rust_security_and_reliability(repo),
+                    "reliability.rust_social_worker_fast_wakeup",
                 ).passed
             )
 
