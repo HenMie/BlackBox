@@ -1,13 +1,43 @@
 use std::{
+    collections::HashSet,
     net::{IpAddr, Ipv4Addr, Ipv6Addr},
     time::Duration,
 };
 
+use serde::Serialize;
+use serde_json::Value;
 use thiserror::Error;
 use url::Url;
 
 const VALIDATION_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const VALIDATION_REQUEST_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_DISCOVERY_BODY_BYTES: usize = 4 * 1024 * 1024;
+const MAX_DISCOVERED_MODEL_ID_CHARS: usize = 200;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct DiscoveredProviderModel {
+    pub model_id: String,
+    pub display_name: Option<String>,
+    pub owned_by: Option<String>,
+}
+
+#[derive(Debug, Error, PartialEq, Eq)]
+pub enum ModelDiscoveryError {
+    #[error("{0}")]
+    InvalidBaseUrl(#[from] ValidationError),
+    #[error("Model list discovery is not supported for this provider")]
+    UnsupportedProvider,
+    #[error("Authentication failed: HTTP {0}")]
+    Unauthorized(u16),
+    #[error("Upstream returned HTTP {0}")]
+    UpstreamStatus(u16),
+    #[error("Upstream model list exceeded size limit")]
+    ResponseTooLarge,
+    #[error("Upstream returned an unexpected model list format")]
+    InvalidPayload,
+    #[error("Connection error: {0}")]
+    Connection(String),
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ValidationProbe {
@@ -273,6 +303,208 @@ pub async fn validate_provider_api_key(
     })
 }
 
+pub fn discovery_candidates(
+    provider: &str,
+    base_url: Option<&str>,
+) -> Result<Vec<ValidationProbe>, ModelDiscoveryError> {
+    if provider == "novelai" {
+        return Err(ModelDiscoveryError::UnsupportedProvider);
+    }
+
+    if let Some(base_url) = base_url.map(str::trim).filter(|value| !value.is_empty()) {
+        validate_custom_base_url(base_url)?;
+        let candidates = custom_validation_candidates(provider, base_url);
+        if candidates.is_empty() {
+            return Err(ModelDiscoveryError::UnsupportedProvider);
+        }
+        return Ok(candidates);
+    }
+
+    match provider {
+        "openai" => Ok(vec![ValidationProbe {
+            url: "https://api.openai.com/v1/models".to_string(),
+            header: Some("Authorization".to_string()),
+            prefix: "Bearer ",
+            extra_headers: Vec::new(),
+        }]),
+        "claude" => Ok(vec![ValidationProbe {
+            url: "https://api.anthropic.com/v1/models?limit=1000".to_string(),
+            header: Some("x-api-key".to_string()),
+            prefix: "",
+            extra_headers: vec![("anthropic-version".to_string(), "2023-06-01".to_string())],
+        }]),
+        "gemini" => Ok(vec![ValidationProbe {
+            url: "https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000"
+                .to_string(),
+            header: Some("x-goog-api-key".to_string()),
+            prefix: "",
+            extra_headers: Vec::new(),
+        }]),
+        _ => Err(ModelDiscoveryError::UnsupportedProvider),
+    }
+}
+
+fn non_empty_trimmed(value: Option<&str>) -> Option<String> {
+    value
+        .map(str::trim)
+        .filter(|item| !item.is_empty())
+        .map(str::to_owned)
+}
+
+fn extract_discovered_model(item: &Value) -> Option<DiscoveredProviderModel> {
+    if let Some(raw_id) = item.as_str() {
+        let model_id = raw_id.trim();
+        if model_id.is_empty() || model_id.chars().count() > MAX_DISCOVERED_MODEL_ID_CHARS {
+            return None;
+        }
+        return Some(DiscoveredProviderModel {
+            model_id: model_id.to_owned(),
+            display_name: None,
+            owned_by: None,
+        });
+    }
+
+    let object = item.as_object()?;
+    let raw_id = object
+        .get("id")
+        .and_then(Value::as_str)
+        .or_else(|| object.get("name").and_then(Value::as_str))?;
+    let trimmed = raw_id.trim();
+    let model_id = trimmed.strip_prefix("models/").unwrap_or(trimmed).trim();
+    if model_id.is_empty() || model_id.chars().count() > MAX_DISCOVERED_MODEL_ID_CHARS {
+        return None;
+    }
+
+    let display_name = non_empty_trimmed(
+        object
+            .get("display_name")
+            .and_then(Value::as_str)
+            .or_else(|| object.get("displayName").and_then(Value::as_str))
+            .or_else(|| {
+                // OpenAI-compatible gateways sometimes populate `name` alongside `id` as display label.
+                if object.get("id").and_then(Value::as_str).is_some() {
+                    object.get("name").and_then(Value::as_str)
+                } else {
+                    None
+                }
+            }),
+    );
+    let owned_by = non_empty_trimmed(object.get("owned_by").and_then(Value::as_str));
+
+    Some(DiscoveredProviderModel {
+        model_id: model_id.to_owned(),
+        display_name,
+        owned_by,
+    })
+}
+
+pub fn parse_discovered_models_payload(
+    bytes: &[u8],
+) -> Result<Vec<DiscoveredProviderModel>, ModelDiscoveryError> {
+    let payload: Value =
+        serde_json::from_slice(bytes).map_err(|_| ModelDiscoveryError::InvalidPayload)?;
+    let items = if let Some(data) = payload.get("data").and_then(Value::as_array) {
+        data
+    } else if let Some(models) = payload.get("models").and_then(Value::as_array) {
+        models
+    } else if let Some(array) = payload.as_array() {
+        array
+    } else {
+        return Err(ModelDiscoveryError::InvalidPayload);
+    };
+
+    let mut seen = HashSet::new();
+    let mut models = Vec::with_capacity(items.len());
+    for item in items {
+        let Some(model) = extract_discovered_model(item) else {
+            continue;
+        };
+        if seen.insert(model.model_id.clone()) {
+            models.push(model);
+        }
+    }
+    models.sort_by(|left, right| {
+        left.model_id
+            .to_ascii_lowercase()
+            .cmp(&right.model_id.to_ascii_lowercase())
+            .then_with(|| left.model_id.cmp(&right.model_id))
+    });
+    Ok(models)
+}
+
+async fn read_bounded_response_body(
+    mut response: reqwest::Response,
+    api_key: &str,
+) -> Result<Vec<u8>, ModelDiscoveryError> {
+    if let Some(len) = response.content_length()
+        && usize::try_from(len).is_ok_and(|size| size > MAX_DISCOVERY_BODY_BYTES)
+    {
+        return Err(ModelDiscoveryError::ResponseTooLarge);
+    }
+    let mut buffer = Vec::new();
+    while let Some(chunk) = response.chunk().await.map_err(|err| {
+        ModelDiscoveryError::Connection(sanitize_validation_transport_error(err, api_key))
+    })? {
+        if buffer.len().saturating_add(chunk.len()) > MAX_DISCOVERY_BODY_BYTES {
+            return Err(ModelDiscoveryError::ResponseTooLarge);
+        }
+        buffer.extend_from_slice(&chunk);
+    }
+    Ok(buffer)
+}
+
+async fn fetch_discovery_candidate(
+    client: &reqwest::Client,
+    probe: &ValidationProbe,
+    api_key: &str,
+) -> Result<Vec<DiscoveredProviderModel>, ModelDiscoveryError> {
+    let mut request = client.get(&probe.url);
+    if let Some(header) = probe.header.as_deref() {
+        request = request.header(header, format!("{}{api_key}", probe.prefix));
+    }
+    for (name, value) in &probe.extra_headers {
+        request = request.header(name, value);
+    }
+    let response = request.send().await.map_err(|err| {
+        ModelDiscoveryError::Connection(sanitize_validation_transport_error(err, api_key))
+    })?;
+    let status = response.status().as_u16();
+    if status != 200 {
+        return Err(if matches!(status, 401 | 403) {
+            ModelDiscoveryError::Unauthorized(status)
+        } else {
+            ModelDiscoveryError::UpstreamStatus(status)
+        });
+    }
+    let bytes = read_bounded_response_body(response, api_key).await?;
+    parse_discovered_models_payload(&bytes)
+}
+
+pub async fn discover_provider_models(
+    provider: &str,
+    api_key: &str,
+    base_url: Option<&str>,
+) -> Result<Vec<DiscoveredProviderModel>, ModelDiscoveryError> {
+    let candidates = discovery_candidates(provider, base_url)?;
+    let client = validation_http_client_builder().build().map_err(|err| {
+        ModelDiscoveryError::Connection(sanitize_validation_transport_error(err, api_key))
+    })?;
+
+    let mut first_error: Option<ModelDiscoveryError> = None;
+    for candidate in candidates {
+        match fetch_discovery_candidate(&client, &candidate, api_key).await {
+            Ok(models) => return Ok(models),
+            Err(err) => {
+                if first_error.is_none() {
+                    first_error = Some(err);
+                }
+            }
+        }
+    }
+
+    Err(first_error.unwrap_or(ModelDiscoveryError::UnsupportedProvider))
+}
+
 #[cfg(test)]
 mod tests {
     use std::{
@@ -291,10 +523,12 @@ mod tests {
     };
 
     use super::{
-        ValidationError, ValidationProbe, custom_validation_candidates,
-        official_validation_candidates, probe_validation_candidate,
-        unsupported_provider_validation_result, validate_custom_base_url,
-        validate_provider_api_key, validation_http_client_builder, validation_result_from_status,
+        DiscoveredProviderModel, ModelDiscoveryError, ValidationError, ValidationProbe,
+        custom_validation_candidates, discover_provider_models, discovery_candidates,
+        fetch_discovery_candidate, official_validation_candidates, parse_discovered_models_payload,
+        probe_validation_candidate, unsupported_provider_validation_result,
+        validate_custom_base_url, validate_provider_api_key, validation_http_client_builder,
+        validation_result_from_status,
     };
 
     fn fixture_path(file_name: &str) -> PathBuf {
@@ -591,5 +825,196 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn parse_discovered_models_supports_openai_anthropic_gemini_and_deduplicates() {
+        let openai_payload = br#"{
+            "object": "list",
+            "data": [
+                {"id": "gpt-4o", "owned_by": "openai"},
+                {"id": "deepseek-flash", "name": "DeepSeek Flash", "owned_by": "deepseek"},
+                {"id": "gpt-4o", "owned_by": "duplicate"},
+                {"id": "   "}
+            ]
+        }"#;
+        let parsed = parse_discovered_models_payload(openai_payload).expect("valid openai list");
+        assert_eq!(
+            parsed,
+            vec![
+                DiscoveredProviderModel {
+                    model_id: "deepseek-flash".to_string(),
+                    display_name: Some("DeepSeek Flash".to_string()),
+                    owned_by: Some("deepseek".to_string()),
+                },
+                DiscoveredProviderModel {
+                    model_id: "gpt-4o".to_string(),
+                    display_name: None,
+                    owned_by: Some("openai".to_string()),
+                },
+            ]
+        );
+
+        let anthropic_payload = br#"{
+            "data": [
+                {"id": "claude-sonnet-4-5-20250929", "display_name": "Claude Sonnet 4.5"}
+            ]
+        }"#;
+        let parsed_anthropic =
+            parse_discovered_models_payload(anthropic_payload).expect("valid anthropic list");
+        assert_eq!(
+            parsed_anthropic,
+            vec![DiscoveredProviderModel {
+                model_id: "claude-sonnet-4-5-20250929".to_string(),
+                display_name: Some("Claude Sonnet 4.5".to_string()),
+                owned_by: None,
+            }]
+        );
+
+        let gemini_payload = br#"{
+            "models": [
+                {"name": "models/gemini-2.5-pro", "displayName": "Gemini 2.5 Pro"},
+                {"name": "models/gemini-2.5-flash", "displayName": "Gemini 2.5 Flash"}
+            ]
+        }"#;
+        let parsed_gemini =
+            parse_discovered_models_payload(gemini_payload).expect("valid gemini list");
+        assert_eq!(
+            parsed_gemini,
+            vec![
+                DiscoveredProviderModel {
+                    model_id: "gemini-2.5-flash".to_string(),
+                    display_name: Some("Gemini 2.5 Flash".to_string()),
+                    owned_by: None,
+                },
+                DiscoveredProviderModel {
+                    model_id: "gemini-2.5-pro".to_string(),
+                    display_name: Some("Gemini 2.5 Pro".to_string()),
+                    owned_by: None,
+                },
+            ]
+        );
+
+        assert_eq!(
+            parse_discovered_models_payload(b"<html>not json</html>"),
+            Err(ModelDiscoveryError::InvalidPayload)
+        );
+    }
+
+    #[tokio::test]
+    async fn discovery_enforces_security_lane_and_unsupported_providers() {
+        assert_eq!(
+            discovery_candidates("novelai", None),
+            Err(ModelDiscoveryError::UnsupportedProvider)
+        );
+        assert_eq!(
+            discovery_candidates("novelai", Some("https://proxy.example.com/v1")),
+            Err(ModelDiscoveryError::UnsupportedProvider)
+        );
+        assert_eq!(
+            discover_provider_models("openai", "sk-test", Some("https://127.0.0.1:4000/v1")).await,
+            Err(ModelDiscoveryError::InvalidBaseUrl(
+                ValidationError::ForbiddenHost
+            ))
+        );
+        assert_eq!(
+            discover_provider_models("openai", "sk-test", Some("http://public.example.com/v1"))
+                .await,
+            Err(ModelDiscoveryError::InvalidBaseUrl(
+                ValidationError::NonHttps
+            ))
+        );
+        assert_eq!(
+            discover_provider_models(
+                "openai",
+                "sk-test",
+                Some("https://user:pass@public.example.com/v1")
+            )
+            .await,
+            Err(ModelDiscoveryError::InvalidBaseUrl(
+                ValidationError::EmbeddedCredentials
+            ))
+        );
+        let gemini = discovery_candidates("gemini", None).expect("official gemini candidates");
+        assert!(gemini[0].url.contains("pageSize=1000"));
+        let claude = discovery_candidates("claude", None).expect("official claude candidates");
+        assert!(claude[0].url.contains("limit=1000"));
+    }
+
+    #[tokio::test]
+    async fn fetch_discovery_candidate_handles_200_401_redirect_and_html_safely() {
+        async fn serve_once(response: &'static str) -> std::net::SocketAddr {
+            let listener = TcpListener::bind("127.0.0.1:0")
+                .await
+                .expect("bind local mock listener");
+            let addr = listener.local_addr().expect("local addr");
+            tokio::spawn(async move {
+                if let Ok((mut stream, _)) = listener.accept().await {
+                    let mut req_buf = [0u8; 1024];
+                    let _ = stream.read(&mut req_buf).await;
+                    let _ = stream.write_all(response.as_bytes()).await;
+                    let _ = stream.shutdown().await;
+                }
+            });
+            addr
+        }
+
+        let client = validation_http_client_builder()
+            .no_proxy()
+            .build()
+            .expect("client");
+
+        let ok_addr = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n{\"data\":[{\"id\":\"deepseek-flash\",\"owned_by\":\"axonhub\"}]}",
+        )
+        .await;
+        let ok_probe = ValidationProbe {
+            url: format!("http://{ok_addr}/v1/models"),
+            header: Some("Authorization".to_string()),
+            prefix: "Bearer ",
+            extra_headers: Vec::new(),
+        };
+        let models = fetch_discovery_candidate(&client, &ok_probe, "sk-live")
+            .await
+            .expect("should parse 200 list");
+        assert_eq!(models.len(), 1);
+        assert_eq!(models[0].model_id, "deepseek-flash");
+
+        let unauth_addr =
+            serve_once("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n").await;
+        let unauth_probe = ValidationProbe {
+            url: format!("http://{unauth_addr}/v1/models"),
+            ..ok_probe.clone()
+        };
+        assert_eq!(
+            fetch_discovery_candidate(&client, &unauth_probe, "sk-bad").await,
+            Err(ModelDiscoveryError::Unauthorized(401))
+        );
+
+        let redirect_addr = serve_once(
+            "HTTP/1.1 302 Found\r\nLocation: http://127.0.0.1:1/secret\r\nConnection: close\r\n\r\n",
+        )
+        .await;
+        let redirect_probe = ValidationProbe {
+            url: format!("http://{redirect_addr}/v1/models"),
+            ..ok_probe.clone()
+        };
+        assert_eq!(
+            fetch_discovery_candidate(&client, &redirect_probe, "sk-redir").await,
+            Err(ModelDiscoveryError::UpstreamStatus(302))
+        );
+
+        let html_addr = serve_once(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nConnection: close\r\n\r\n<html>login</html>",
+        )
+        .await;
+        let html_probe = ValidationProbe {
+            url: format!("http://{html_addr}/v1/models"),
+            ..ok_probe
+        };
+        assert_eq!(
+            fetch_discovery_candidate(&client, &html_probe, "sk-html").await,
+            Err(ModelDiscoveryError::InvalidPayload)
+        );
     }
 }
