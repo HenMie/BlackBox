@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "@/lib/api";
 import { getAccessToken } from "@/lib/auth";
 import { registerSessionReset } from "@/lib/session-reset";
+import type { CatalogMatchCandidate } from "@/hooks/use-admin-model-catalog";
 
 export type ProviderConfig = Readonly<{
   id: string;
@@ -211,6 +212,31 @@ export function validateAdminModelProvider(id: string) {
 
 export function decryptAdminModelProviderKey(id: string) {
   return api<{ id: string; api_key: string }>(`${PROVIDERS_PATH}/${id}/decrypt`, { method: "POST" });
+}
+
+export type DiscoveredProviderModel = Readonly<{
+  model_id: string;
+  display_name: string;
+  owned_by: string | null;
+  already_added: boolean;
+  matched_catalog: CatalogMatchCandidate | null;
+}>;
+
+export type ProviderModelDiscoveryResult = Readonly<{
+  provider_id: string;
+  models: DiscoveredProviderModel[];
+  matched_count: number;
+  already_added_count: number;
+}>;
+
+export function discoverAdminModelProviderModels(
+  providerId: string,
+  options?: { signal?: AbortSignal },
+) {
+  return api<ProviderModelDiscoveryResult>(
+    `${PROVIDERS_PATH}/${providerId}/discover-models`,
+    { method: "POST", signal: options?.signal },
+  );
 }
 
 export function createAdminModelEntry(providerId: string, body: ModelEntryCreate) {

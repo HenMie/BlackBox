@@ -55,35 +55,81 @@ export interface ModelCatalogModel {
   last_seen_at: string;
 }
 
+export interface CatalogCardMetadata {
+  schema_version?: string;
+  source_hash?: string;
+  price_unit?: { currency: string; tokens: number };
+  capabilities?: Record<string, unknown>;
+  modalities?: Record<string, unknown> | null;
+  limit?: Record<string, number> | null;
+  cost?: Record<string, unknown> | null;
+  reasoning_options?: unknown[] | null;
+  interleaved?: boolean | { field: string } | null;
+}
+
+export interface CatalogModelCard {
+  provider_id: string;
+  provider_name: string;
+  model_id: string;
+  name: string;
+  family: string | null;
+  preset_type: string;
+  context_window: number | null;
+  max_output_tokens: number | null;
+  capabilities: Record<string, unknown>;
+  pricing: Record<string, unknown>;
+  metadata: CatalogCardMetadata | null;
+}
+
+export interface CatalogMatchCandidate extends CatalogModelCard {
+  match_kind: "exact" | "normalized" | "suggestion" | string;
+  score: number;
+}
+
+export interface CatalogMatchResult {
+  auto_match: CatalogMatchCandidate | null;
+  suggestions: CatalogMatchCandidate[];
+}
+
+export function matchAdminModelCatalog(
+  query: string,
+  options?: { providerHint?: string; limit?: number; signal?: AbortSignal },
+) {
+  const params = new URLSearchParams({ q: query });
+  if (options?.providerHint?.trim()) {
+    params.set("provider_hint", options.providerHint.trim());
+  }
+  if (typeof options?.limit === "number") {
+    params.set("limit", String(options.limit));
+  }
+  return api<CatalogMatchResult>(
+    `/v1/admin/model-catalog/match?${params.toString()}`,
+    { signal: options?.signal },
+  );
+}
+
 export function useAdminModelCatalog() {
   const [status, setStatus] = useState<ModelCatalogStatus | null>(null);
-  const [providers, setProviders] = useState<ModelCatalogProvider[]>([]);
-  const [models, setModels] = useState<ModelCatalogModel[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const requestSeqRef = useRef(0);
 
-  const refresh = useCallback(async (query = "", providerId = "") => {
+  const refresh = useCallback(async () => {
     const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      const params = new URLSearchParams({ limit: "100" });
-      if (query.trim()) params.set("q", query.trim());
-      if (providerId.trim()) params.set("provider_id", providerId.trim());
-      const [nextStatus, nextModels, nextProviders] = await Promise.all([
-        api<ModelCatalogStatus>("/v1/admin/model-catalog/status"),
-        api<ModelCatalogModel[]>(`/v1/admin/model-catalog/models?${params.toString()}`),
-        api<ModelCatalogProvider[]>("/v1/admin/model-catalog/providers?limit=200").catch(() => []),
-      ]);
+      const nextStatus = await api<ModelCatalogStatus>(
+        "/v1/admin/model-catalog/status",
+      );
       if (requestSeqRef.current !== seq) return;
       setStatus(nextStatus);
-      setModels(nextModels);
-      setProviders(nextProviders);
     } catch (cause) {
       if (requestSeqRef.current !== seq) return;
-      setError(cause instanceof Error ? cause.message : "Failed to load model catalog");
+      setError(
+        cause instanceof Error ? cause.message : "Failed to load model catalog",
+      );
     } finally {
       if (requestSeqRef.current === seq) {
         setLoading(false);
@@ -95,8 +141,6 @@ export function useAdminModelCatalog() {
     const unregister = registerSessionReset(() => {
       requestSeqRef.current += 1;
       setStatus(null);
-      setProviders([]);
-      setModels([]);
       setError(null);
       if (getAccessToken()) {
         void refresh();
@@ -111,15 +155,15 @@ export function useAdminModelCatalog() {
     };
   }, [refresh]);
 
-  const syncNow = useCallback(async (query = "", providerId = "") => {
+  const syncNow = useCallback(async () => {
     setSyncing(true);
     try {
       await api("/v1/admin/model-catalog/sync", { method: "POST" });
-      await refresh(query, providerId);
+      await refresh();
     } finally {
       setSyncing(false);
     }
   }, [refresh]);
 
-  return { status, providers, models, loading, syncing, error, refresh, syncNow };
+  return { status, loading, syncing, error, refresh, syncNow };
 }

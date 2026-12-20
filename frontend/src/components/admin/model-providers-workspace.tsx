@@ -8,6 +8,7 @@ import {
   Ban,
   Check,
   Copy,
+  Download,
   Eye,
   EyeOff,
   KeyRound,
@@ -17,7 +18,9 @@ import {
   RefreshCw,
   Save,
   Search,
+  Sparkles,
   Trash2,
+  Unlink,
   XCircle,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
@@ -54,19 +57,28 @@ import {
 import { HindsightEnvironmentSection } from "@/components/admin/hindsight-environment-section";
 import { ModelTaskDefaultsSection } from "@/components/admin/model-task-defaults-section";
 import { useAdminSystemSettings, updateAdminSystemSettings } from "@/hooks/use-admin";
-import { useAdminModelCatalog } from "@/hooks/use-admin-model-catalog";
+import {
+  type CatalogMatchCandidate,
+  type CatalogModelCard,
+  matchAdminModelCatalog,
+  useAdminModelCatalog,
+} from "@/hooks/use-admin-model-catalog";
 import {
   createAdminModelEntry,
   createAdminModelProvider,
   decryptAdminModelProviderKey,
   deleteAdminModelEntry,
   deleteAdminModelProvider,
+  discoverAdminModelProviderModels,
+  type DiscoveredProviderModel,
   fetchAdminModelPresetImpact,
   fetchAdminModelProviderImpact,
   type ModelEntry,
+  type ModelEntryCreate,
   type ModelReferenceImpact,
   type ProviderConfig,
   type ProviderConfigUpdate,
+  type ProviderModelDiscoveryResult,
   updateAdminModelEntry,
   updateAdminModelProvider,
   useAdminModelEntries,
@@ -268,8 +280,117 @@ function modelCapabilityBadges(capabilities: Record<string, unknown>): string[] 
   return tags;
 }
 
-const CATALOG_VISIBLE_LIMIT = 40;
-const CATALOG_FETCH_LIMIT = 100;
+function isAbortError(cause: unknown): boolean {
+  return (
+    (cause instanceof DOMException && cause.name === "AbortError") ||
+    (typeof cause === "object" &&
+      cause !== null &&
+      "name" in cause &&
+      (cause as { name?: unknown }).name === "AbortError")
+  );
+}
+
+function providerCatalogHint(provider: ProviderConfig | null): string | undefined {
+  if (!provider) return undefined;
+  if (provider.catalog_provider_id?.trim()) {
+    return provider.catalog_provider_id.trim();
+  }
+  const key = provider.provider_key.trim().toLowerCase();
+  if (
+    [
+      "openai",
+      "anthropic",
+      "claude",
+      "google",
+      "gemini",
+      "deepseek",
+      "xai",
+      "alibaba",
+      "zhipuai",
+      "moonshotai",
+    ].includes(key)
+  ) {
+    return key;
+  }
+  return undefined;
+}
+
+function readCardNumber(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function formatCompactTokens(tokens: number | null): string | null {
+  if (tokens === null || tokens <= 0) return null;
+  if (tokens >= 1_000_000) {
+    const millions = tokens / 1_000_000;
+    return `${Number.isInteger(millions) ? millions : millions.toFixed(1)}M`;
+  }
+  if (tokens >= 1_000) {
+    const thousands = tokens / 1_000;
+    return `${Number.isInteger(thousands) ? thousands : thousands.toFixed(1)}k`;
+  }
+  return String(tokens);
+}
+
+function formatCatalogPriceSummary(card: CatalogModelCard): string | null {
+  const cost = (card.metadata?.cost ?? card.pricing ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const input = readCardNumber(cost.input);
+  const output = readCardNumber(cost.output);
+  if (input === null && output === null) return null;
+  const format = (amount: number | null) =>
+    amount === null ? "-" : `$${Number(amount.toFixed(4))}`;
+  return `${format(input)} / ${format(output)}`;
+}
+
+function applyCatalogCardToForm(
+  card: CatalogModelCard,
+  current: ModelForm,
+  options: { fillName: boolean; fillModelId: boolean },
+): ModelForm {
+  const caps = (card.metadata?.capabilities ?? card.capabilities ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const cost = (card.metadata?.cost ?? card.pricing ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const limit = (card.metadata?.limit ?? {}) as Record<string, unknown>;
+  const maxOutput =
+    readCardNumber(limit.output) ?? card.max_output_tokens ?? 65535;
+  const efforts = Array.isArray(caps.reasoning_efforts)
+    ? caps.reasoning_efforts
+        .filter(
+          (item): item is string =>
+            typeof item === "string" && item.trim().length > 0,
+        )
+        .join(", ")
+    : "";
+  return {
+    ...current,
+    name: options.fillName ? card.name : current.name,
+    model_id: options.fillModelId ? card.model_id : current.model_id,
+    preset_type:
+      card.preset_type === "image_generation" ? "image_generation" : "text",
+    max_output_tokens: String(maxOutput),
+    temperature: caps.temperature !== false,
+    topP: caps.top_p === true,
+    thinking: caps.thinking === true,
+    reasoning: caps.reasoning === true,
+    reasoningEfforts: efforts,
+    input_price_per_million: String(readCardNumber(cost.input) ?? 0),
+    cache_write_input_price_per_million: String(
+      readCardNumber(cost.cache_write) ?? 0,
+    ),
+    cache_read_input_price_per_million: String(
+      readCardNumber(cost.cache_read) ?? 0,
+    ),
+    output_price_per_million: String(readCardNumber(cost.output) ?? 0),
+  };
+}
 
 function numeric(value: string, fallback = 0) {
   const parsed = Number(value);
@@ -314,8 +435,6 @@ export default function ModelProvidersWorkspace() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [providerQuery, setProviderQuery] = useState("");
   const [modelQuery, setModelQuery] = useState("");
-  const [catalogQuery, setCatalogQuery] = useState("");
-  const [catalogProviderId, setCatalogProviderId] = useState("");
   const [syncIntervalDraft, setSyncIntervalDraft] = useState("24");
   const [savingSyncInterval, setSavingSyncInterval] = useState(false);
 
@@ -339,9 +458,6 @@ export default function ModelProvidersWorkspace() {
     () => new Set(),
   );
   const [savingModel, setSavingModel] = useState(false);
-  const [importingModelKeys, setImportingModelKeys] = useState<Set<string>>(
-    () => new Set(),
-  );
   const [providerFormError, setProviderFormError] = useState("");
   const [createProviderError, setCreateProviderError] = useState("");
   const [maxOutputTokensError, setMaxOutputTokensError] = useState("");
@@ -356,28 +472,124 @@ export default function ModelProvidersWorkspace() {
   );
   const [providerSecretVisible, setProviderSecretVisible] = useState(false);
   const [modelForm, setModelForm] = useState<ModelForm>(EMPTY_MODEL);
+
+  // Remote provider model discovery dialog state
+  const [discoveryDialogOpen, setDiscoveryDialogOpen] = useState(false);
+  const [discoveryLoading, setDiscoveryLoading] = useState(false);
+  const [discoveryError, setDiscoveryError] = useState<string | null>(null);
+  const [discoveryResult, setDiscoveryResult] =
+    useState<ProviderModelDiscoveryResult | null>(null);
+  const [discoveryQuery, setDiscoveryQuery] = useState("");
+  const [discoveryUnaddedOnly, setDiscoveryUnaddedOnly] = useState(false);
+  const [discoveryMatchedOnly, setDiscoveryMatchedOnly] = useState(false);
+  const [selectedDiscoveredIds, setSelectedDiscoveredIds] = useState<Set<string>>(
+    () => new Set(),
+  );
+  const [batchImporting, setBatchImporting] = useState(false);
+
+  // Manual / edit model dialog models.dev auto-match state
+  const [matchedCard, setMatchedCard] = useState<CatalogModelCard | null>(null);
+  const [pendingAutoMatch, setPendingAutoMatch] =
+    useState<CatalogMatchCandidate | null>(null);
+  const [matchSuggestions, setMatchSuggestions] = useState<
+    CatalogMatchCandidate[]
+  >([]);
+  const [matchingCatalog, setMatchingCatalog] = useState(false);
+  const [noMatchFeedback, setNoMatchFeedback] = useState(false);
+  const [specsEdited, setSpecsEdited] = useState(false);
+  const [displayNameEdited, setDisplayNameEdited] = useState(false);
+  const [modelIdEdited, setModelIdEdited] = useState(false);
+  const [dismissedMatchKey, setDismissedMatchKey] = useState<string | null>(null);
+
   const sessionGenerationRef = useRef(0);
   const selectedProviderIdRef = useRef<string | null>(null);
   const decryptRequestRef = useRef(0);
   const impactRequestRef = useRef(0);
-  const importingModelKeysRef = useRef<Set<string>>(new Set());
+  const discoveryRequestRef = useRef(0);
+  const discoveryAbortRef = useRef<AbortController | null>(null);
+  const matchRequestRef = useRef(0);
+  const matchAbortRef = useRef<AbortController | null>(null);
+  const lastAutoQueriedRef = useRef("");
+  const modelDialogMetaRef = useRef({
+    editingModel: null as ModelEntry | null,
+    matchedCard: null as CatalogModelCard | null,
+    specsEdited: false,
+    displayNameEdited: false,
+    modelIdEdited: false,
+    dismissedMatchKey: null as string | null,
+  });
 
   const selectedProvider =
     providers.find((provider) => provider.id === selectedId) ?? null;
   const entries = useAdminModelEntries(selectedId);
   const selectedProviderId = selectedProvider?.id ?? null;
   const selectedProviderKey = selectedProvider?.provider_key ?? "";
+  const selectedProviderCatalogId = selectedProvider?.catalog_provider_id ?? null;
   const selectedProviderDisplayName = selectedProvider?.display_name ?? "";
   const selectedProviderAdapterKind =
     selectedProvider?.adapter_kind ?? "openai";
   const selectedProviderBaseUrl = selectedProvider?.base_url ?? "";
   const selectedProviderEnabled = selectedProvider?.is_enabled ?? true;
+  const selectedProviderCatalogHint = useMemo(
+    () => providerCatalogHint(selectedProvider),
+    [selectedProvider],
+  );
+  const supportsRemoteDiscovery = selectedProviderAdapterKind !== "novelai";
   const deletingTarget = deletingProvider || deletingModel;
+
+  useEffect(() => {
+    modelDialogMetaRef.current = {
+      editingModel,
+      matchedCard,
+      specsEdited,
+      displayNameEdited,
+      modelIdEdited,
+      dismissedMatchKey,
+    };
+  }, [
+    editingModel,
+    matchedCard,
+    specsEdited,
+    displayNameEdited,
+    modelIdEdited,
+    dismissedMatchKey,
+  ]);
 
   const syncPresets = useCallback(async () => {
     await refreshPresets();
     setPresetsRevision((current) => current + 1);
   }, [refreshPresets]);
+
+  const resetModelMatchState = useCallback(() => {
+    matchRequestRef.current += 1;
+    matchAbortRef.current?.abort();
+    matchAbortRef.current = null;
+    lastAutoQueriedRef.current = "";
+    setMatchedCard(null);
+    setPendingAutoMatch(null);
+    setMatchSuggestions([]);
+    setMatchingCatalog(false);
+    setNoMatchFeedback(false);
+    setSpecsEdited(false);
+    setDisplayNameEdited(false);
+    setModelIdEdited(false);
+    setDismissedMatchKey(null);
+  }, []);
+
+  const resetDiscoveryState = useCallback(() => {
+    discoveryRequestRef.current += 1;
+    discoveryAbortRef.current?.abort();
+    discoveryAbortRef.current = null;
+    setDiscoveryDialogOpen(false);
+    setDiscoveryLoading(false);
+    setDiscoveryError(null);
+    setDiscoveryResult(null);
+    setDiscoveryQuery("");
+    setDiscoveryUnaddedOnly(false);
+    setDiscoveryMatchedOnly(false);
+    setSelectedDiscoveredIds(new Set());
+    setBatchImporting(false);
+  }, []);
 
   useEffect(() => {
     if (systemSettings) {
@@ -393,51 +605,52 @@ export default function ModelProvidersWorkspace() {
       setSelectedId(providers[0]?.id ?? null);
   }, [providers, selectedId]);
 
-  useEffect(
-    () =>
-      registerSessionReset(() => {
-        sessionGenerationRef.current += 1;
-        decryptRequestRef.current += 1;
-        impactRequestRef.current += 1;
-        selectedProviderIdRef.current = null;
-        importingModelKeysRef.current.clear();
-        setPresetsRevision(0);
-        setSelectedId(null);
-        setProviderQuery("");
-        setModelQuery("");
-        setCatalogQuery("");
-        setCatalogProviderId("");
-        setSyncIntervalDraft("24");
-        setSavingSyncInterval(false);
-        setProviderDialogOpen(false);
-        setModelDialogOpen(false);
-        setEditingModel(null);
-        setSavingProvider(false);
-        setValidatingProvider(false);
-        setDecryptingKey(false);
-        setRevealedStoredKey(null);
-        setDeletingProvider(false);
-        setDeletingModel(false);
-        setPendingDelete(null);
-        setDeleteImpact(null);
-        setDeleteImpactLoading(false);
-        setDeleteImpactError(false);
-        setFailedValidationIds(new Set());
-        setSavingModel(false);
-        setImportingModelKeys(new Set());
-        setProviderFormError("");
-        setCreateProviderError("");
-        setMaxOutputTokensError("");
-        setTopKError("");
-        setReasoningBudgetError("");
-        setExtensionsError("");
-        setProviderForm(DEFAULT_PROVIDER_FORM);
-        setCreateProviderForm(DEFAULT_PROVIDER_FORM);
-        setProviderSecretVisible(false);
-        setModelForm(EMPTY_MODEL);
-      }),
-    [],
-  );
+  useEffect(() => {
+    const unregister = registerSessionReset(() => {
+      sessionGenerationRef.current += 1;
+      decryptRequestRef.current += 1;
+      impactRequestRef.current += 1;
+      selectedProviderIdRef.current = null;
+      resetDiscoveryState();
+      resetModelMatchState();
+      setPresetsRevision(0);
+      setSelectedId(null);
+      setProviderQuery("");
+      setModelQuery("");
+      setSyncIntervalDraft("24");
+      setSavingSyncInterval(false);
+      setProviderDialogOpen(false);
+      setModelDialogOpen(false);
+      setEditingModel(null);
+      setSavingProvider(false);
+      setValidatingProvider(false);
+      setDecryptingKey(false);
+      setRevealedStoredKey(null);
+      setDeletingProvider(false);
+      setDeletingModel(false);
+      setPendingDelete(null);
+      setDeleteImpact(null);
+      setDeleteImpactLoading(false);
+      setDeleteImpactError(false);
+      setFailedValidationIds(new Set());
+      setSavingModel(false);
+      setProviderFormError("");
+      setCreateProviderError("");
+      setMaxOutputTokensError("");
+      setTopKError("");
+      setReasoningBudgetError("");
+      setExtensionsError("");
+      setProviderForm(DEFAULT_PROVIDER_FORM);
+      setCreateProviderForm(DEFAULT_PROVIDER_FORM);
+      setProviderSecretVisible(false);
+      setModelForm(EMPTY_MODEL);
+    });
+    return () => {
+      discoveryAbortRef.current?.abort();
+      matchAbortRef.current?.abort();
+      unregister();
+    };
+  }, [resetDiscoveryState, resetModelMatchState]);
 
   useEffect(() => {
     const providerChanged =
@@ -447,6 +660,10 @@ export default function ModelProvidersWorkspace() {
       decryptRequestRef.current += 1;
       setDecryptingKey(false);
       setProviderSecretVisible(false);
+      resetDiscoveryState();
+      resetModelMatchState();
+      setModelDialogOpen(false);
+      setEditingModel(null);
     }
     setRevealedStoredKey(null);
     setProviderFormError("");
@@ -466,6 +683,8 @@ export default function ModelProvidersWorkspace() {
     selectedProviderAdapterKind,
     selectedProviderBaseUrl,
     selectedProviderEnabled,
+    resetDiscoveryState,
+    resetModelMatchState,
   ]);
 
   const visibleProviders = useMemo(
@@ -486,31 +705,49 @@ export default function ModelProvidersWorkspace() {
       ),
     [entries.models, modelQuery],
   );
-  const filteredCatalogModels = useMemo(
+  const existingModelIds = useMemo(
+    () => new Set(entries.models.map((model) => model.model_name)),
+    [entries.models],
+  );
+  const discoveredModelsWithStatus = useMemo(() => {
+    const items = discoveryResult?.models ?? [];
+    return items.map((item) => ({
+      ...item,
+      already_added: item.already_added || existingModelIds.has(item.model_id),
+    }));
+  }, [discoveryResult, existingModelIds]);
+  const filteredDiscoveredModels = useMemo(() => {
+    const query = discoveryQuery.trim().toLowerCase();
+    return discoveredModelsWithStatus.filter((item) => {
+      if (discoveryUnaddedOnly && item.already_added) return false;
+      if (discoveryMatchedOnly && !item.matched_catalog) return false;
+      if (!query) return true;
+      return `${item.model_id} ${item.display_name} ${item.matched_catalog?.name ?? ""} ${item.matched_catalog?.provider_name ?? ""}`
+        .toLowerCase()
+        .includes(query);
+    });
+  }, [
+    discoveredModelsWithStatus,
+    discoveryMatchedOnly,
+    discoveryQuery,
+    discoveryUnaddedOnly,
+  ]);
+  const visibleSelectableDiscoveredIds = useMemo(
     () =>
-      catalog.models.filter((model) =>
-        `${model.provider_name} ${model.name} ${model.model_id}`
-          .toLowerCase()
-          .includes(catalogQuery.trim().toLowerCase()),
-      ),
-    [catalog.models, catalogQuery],
+      filteredDiscoveredModels
+        .filter((item) => !item.already_added)
+        .map((item) => item.model_id),
+    [filteredDiscoveredModels],
   );
-  const visibleCatalogModels = useMemo(
-    () => filteredCatalogModels.slice(0, CATALOG_VISIBLE_LIMIT),
-    [filteredCatalogModels],
-  );
-  const catalogTruncated =
-    filteredCatalogModels.length > CATALOG_VISIBLE_LIMIT ||
-    catalog.models.length >= CATALOG_FETCH_LIMIT;
-  const importedCatalogKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const model of entries.models) {
-      if (model.catalog_provider_id && model.catalog_model_id) {
-        keys.add(`${model.catalog_provider_id}:${model.catalog_model_id}`);
+  const activeSelectedDiscoveredCount = useMemo(() => {
+    let count = 0;
+    for (const item of discoveredModelsWithStatus) {
+      if (!item.already_added && selectedDiscoveredIds.has(item.model_id)) {
+        count += 1;
       }
     }
-    return keys;
-  }, [entries.models]);
+    return count;
+  }, [discoveredModelsWithStatus, selectedDiscoveredIds]);
 
   async function saveProvider(mode: "create" | "update") {
     const form = mode === "create" ? createProviderForm : providerForm;
@@ -789,14 +1026,441 @@ export default function ModelProvidersWorkspace() {
     }
   }
 
+  const formatCardSpecSummary = useCallback(
+    (card: CatalogModelCard) => {
+      const limit = (card.metadata?.limit ?? {}) as Record<string, unknown>;
+      const contextTokens = formatCompactTokens(
+        readCardNumber(limit.context) ?? card.context_window,
+      );
+      const outputTokens = formatCompactTokens(
+        readCardNumber(limit.output) ?? card.max_output_tokens,
+      );
+      const priceSummary = formatCatalogPriceSummary(card);
+      const parts: string[] = [];
+      if (contextTokens) {
+        parts.push(t("cardContextWindow", { value: contextTokens }));
+      }
+      if (outputTokens) {
+        parts.push(t("cardMaxOutput", { value: outputTokens }));
+      }
+      if (priceSummary) {
+        parts.push(priceSummary);
+      }
+      return parts.join(" · ");
+    },
+    [t],
+  );
+
+  const runCatalogMatch = useCallback(
+    async (
+      rawQuery: string,
+      source: "model_id" | "name",
+      explicit: boolean,
+    ) => {
+      const query = rawQuery.trim();
+      if (query.length < 2) {
+        matchRequestRef.current += 1;
+        matchAbortRef.current?.abort();
+        matchAbortRef.current = null;
+        setMatchingCatalog(false);
+        setMatchSuggestions([]);
+        setPendingAutoMatch(null);
+        setNoMatchFeedback(false);
+        if (!modelDialogMetaRef.current.editingModel && !query) {
+          setMatchedCard(null);
+        }
+        return;
+      }
+
+      matchAbortRef.current?.abort();
+      const controller = new AbortController();
+      matchAbortRef.current = controller;
+      const requestId = ++matchRequestRef.current;
+      const sessionGeneration = sessionGenerationRef.current;
+      const providerId = selectedProviderIdRef.current;
+
+      setMatchingCatalog(true);
+      setNoMatchFeedback(false);
+      try {
+        const result = await matchAdminModelCatalog(query, {
+          providerHint: selectedProviderCatalogHint,
+          limit: 6,
+          signal: controller.signal,
+        });
+        if (
+          sessionGeneration !== sessionGenerationRef.current ||
+          requestId !== matchRequestRef.current ||
+          providerId !== selectedProviderIdRef.current
+        ) {
+          return;
+        }
+
+        const auto = result.auto_match ?? null;
+        const suggestions = result.suggestions ?? [];
+        setMatchSuggestions(suggestions);
+
+        const meta = modelDialogMetaRef.current;
+        if (auto) {
+          const cardKey = `${auto.provider_id}:${auto.model_id}`;
+          if (!explicit && meta.dismissedMatchKey === cardKey) {
+            setPendingAutoMatch(null);
+          } else if (!meta.editingModel && !meta.specsEdited) {
+            setMatchedCard(auto);
+            setPendingAutoMatch(null);
+            setModelForm((current) => {
+              const fillName =
+                !meta.displayNameEdited || current.name.trim().length === 0;
+              const fillModelId =
+                source === "name" &&
+                (!meta.modelIdEdited || current.model_id.trim().length === 0);
+              const next = applyCatalogCardToForm(auto, current, {
+                fillName,
+                fillModelId,
+              });
+              if (fillModelId && next.model_id.trim()) {
+                lastAutoQueriedRef.current = next.model_id.trim();
+              }
+              return next;
+            });
+          } else {
+            setPendingAutoMatch(auto);
+          }
+        } else {
+          setPendingAutoMatch(null);
+          if (!meta.editingModel && !meta.specsEdited && meta.matchedCard) {
+            setMatchedCard(null);
+          }
+          if (explicit && suggestions.length === 0) {
+            setNoMatchFeedback(true);
+          }
+        }
+      } catch (cause) {
+        if (
+          isAbortError(cause) ||
+          sessionGeneration !== sessionGenerationRef.current ||
+          requestId !== matchRequestRef.current ||
+          providerId !== selectedProviderIdRef.current
+        ) {
+          return;
+        }
+        if (explicit) {
+          setNoMatchFeedback(true);
+        }
+      } finally {
+        if (
+          sessionGeneration === sessionGenerationRef.current &&
+          requestId === matchRequestRef.current
+        ) {
+          setMatchingCatalog(false);
+        }
+      }
+    },
+    [selectedProviderCatalogHint],
+  );
+
+  useEffect(() => {
+    if (!modelDialogOpen) return;
+    const trimmedModelId = modelForm.model_id.trim();
+    const trimmedName = modelForm.name.trim();
+    const active =
+      trimmedModelId.length >= 2
+        ? { query: trimmedModelId, source: "model_id" as const }
+        : !trimmedModelId && trimmedName.length >= 2
+          ? { query: trimmedName, source: "name" as const }
+          : null;
+
+    if (!active) {
+      matchRequestRef.current += 1;
+      matchAbortRef.current?.abort();
+      matchAbortRef.current = null;
+      lastAutoQueriedRef.current = "";
+      setMatchingCatalog(false);
+      setMatchSuggestions([]);
+      setPendingAutoMatch(null);
+      setNoMatchFeedback(false);
+      if (
+        !trimmedModelId &&
+        !trimmedName &&
+        !modelDialogMetaRef.current.editingModel
+      ) {
+        setMatchedCard(null);
+      }
+      return;
+    }
+
+    if (lastAutoQueriedRef.current === active.query) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      lastAutoQueriedRef.current = active.query;
+      void runCatalogMatch(active.query, active.source, false);
+    }, 220);
+
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [
+    modelDialogOpen,
+    modelForm.model_id,
+    modelForm.name,
+    selectedProviderId,
+    selectedProviderCatalogId,
+    selectedProviderKey,
+    runCatalogMatch,
+  ]);
+
   function openModelDialog(model?: ModelEntry) {
+    resetModelMatchState();
     setEditingModel(model ?? null);
     setModelForm(model ? modelFormFromEntry(model) : EMPTY_MODEL);
+    if (model) {
+      lastAutoQueriedRef.current = model.model_name.trim();
+      setDisplayNameEdited(true);
+      setModelIdEdited(true);
+    }
     setMaxOutputTokensError("");
     setTopKError("");
     setReasoningBudgetError("");
     setExtensionsError("");
     setModelDialogOpen(true);
+  }
+
+  function openModelDialogFromDiscovered(item: DiscoveredProviderModel) {
+    resetModelMatchState();
+    setDiscoveryDialogOpen(false);
+    setEditingModel(null);
+    const baseForm: ModelForm = {
+      ...EMPTY_MODEL,
+      model_id: item.model_id,
+      name: item.display_name,
+    };
+    const nextForm = item.matched_catalog
+      ? applyCatalogCardToForm(item.matched_catalog, baseForm, {
+          fillName: item.display_name === item.model_id,
+          fillModelId: false,
+        })
+      : baseForm;
+    setModelForm(nextForm);
+    setMatchedCard(item.matched_catalog);
+    setModelIdEdited(true);
+    setDisplayNameEdited(item.display_name !== item.model_id);
+    setSpecsEdited(false);
+    lastAutoQueriedRef.current = item.model_id.trim();
+    setMaxOutputTokensError("");
+    setTopKError("");
+    setReasoningBudgetError("");
+    setExtensionsError("");
+    setModelDialogOpen(true);
+  }
+
+  function handleApplyCatalogCard(card: CatalogModelCard) {
+    const trimmedModelId = modelForm.model_id.trim();
+    const shouldFillModelId =
+      trimmedModelId.length === 0 ||
+      (!trimmedModelId.includes("/") &&
+        (!modelIdEdited ||
+          card.model_id.toLowerCase().includes(trimmedModelId.toLowerCase()) ||
+          card.name.toLowerCase().includes(trimmedModelId.toLowerCase())));
+    const shouldFillName =
+      !displayNameEdited ||
+      modelForm.name.trim().length === 0 ||
+      (trimmedModelId.length === 0 &&
+        card.name
+          .toLowerCase()
+          .includes(modelForm.name.trim().toLowerCase()));
+    const nextForm = applyCatalogCardToForm(card, modelForm, {
+      fillName: shouldFillName,
+      fillModelId: shouldFillModelId,
+    });
+    setModelForm(nextForm);
+    setMatchedCard(card);
+    setPendingAutoMatch(null);
+    setMatchSuggestions([]);
+    setDismissedMatchKey(null);
+    setNoMatchFeedback(false);
+    setSpecsEdited(false);
+    if (shouldFillModelId) {
+      setModelIdEdited(true);
+    }
+    lastAutoQueriedRef.current = nextForm.model_id.trim();
+  }
+
+  function handleUnlinkCatalogCard() {
+    if (matchedCard) {
+      setDismissedMatchKey(`${matchedCard.provider_id}:${matchedCard.model_id}`);
+    }
+    setMatchedCard(null);
+    setPendingAutoMatch(null);
+  }
+
+  function updateModelSpecForm(updater: (current: ModelForm) => ModelForm) {
+    setSpecsEdited(true);
+    setModelForm(updater);
+  }
+
+  async function fetchProviderModels(providerId: string) {
+    discoveryAbortRef.current?.abort();
+    const controller = new AbortController();
+    discoveryAbortRef.current = controller;
+    const requestId = ++discoveryRequestRef.current;
+    const sessionGeneration = sessionGenerationRef.current;
+
+    setDiscoveryLoading(true);
+    setDiscoveryError(null);
+    try {
+      const result = await discoverAdminModelProviderModels(providerId, {
+        signal: controller.signal,
+      });
+      if (
+        sessionGeneration !== sessionGenerationRef.current ||
+        requestId !== discoveryRequestRef.current ||
+        selectedProviderIdRef.current !== providerId
+      ) {
+        return;
+      }
+      setDiscoveryResult(result);
+      setSelectedDiscoveredIds(new Set());
+    } catch (cause) {
+      if (
+        isAbortError(cause) ||
+        sessionGeneration !== sessionGenerationRef.current ||
+        requestId !== discoveryRequestRef.current ||
+        selectedProviderIdRef.current !== providerId
+      ) {
+        return;
+      }
+      const message =
+        cause instanceof Error ? cause.message : t("fetchModelsFailed");
+      setDiscoveryError(message);
+      toast.error(message);
+    } finally {
+      if (
+        sessionGeneration === sessionGenerationRef.current &&
+        requestId === discoveryRequestRef.current &&
+        selectedProviderIdRef.current === providerId
+      ) {
+        setDiscoveryLoading(false);
+      }
+    }
+  }
+
+  function openDiscoveryDialog() {
+    if (!selectedProvider || !supportsRemoteDiscovery) return;
+    setDiscoveryDialogOpen(true);
+    setDiscoveryQuery("");
+    setDiscoveryUnaddedOnly(false);
+    setDiscoveryMatchedOnly(false);
+    setSelectedDiscoveredIds(new Set());
+    void fetchProviderModels(selectedProvider.id);
+  }
+
+  function toggleDiscoveredSelection(modelId: string, checked: boolean) {
+    setSelectedDiscoveredIds((current) => {
+      const next = new Set(current);
+      if (checked) next.add(modelId);
+      else next.delete(modelId);
+      return next;
+    });
+  }
+
+  async function handleBatchImportDiscovered() {
+    if (!selectedProvider || !discoveryResult || batchImporting) return;
+    const providerId = selectedProvider.id;
+    const targets = discoveredModelsWithStatus.filter(
+      (item) => !item.already_added && selectedDiscoveredIds.has(item.model_id),
+    );
+    if (targets.length === 0) return;
+
+    const sessionGeneration = sessionGenerationRef.current;
+    setBatchImporting(true);
+    const succeededIds = new Set<string>();
+    let failedCount = 0;
+    let firstErrorMessage = "";
+
+    try {
+      const batchSize = 4;
+      for (let index = 0; index < targets.length; index += batchSize) {
+        const chunk = targets.slice(index, index + batchSize);
+        const results = await Promise.allSettled(
+          chunk.map((item) => {
+            const payload: ModelEntryCreate = item.matched_catalog
+              ? {
+                  name: item.display_name,
+                  model_id: item.model_id,
+                  preset_type: item.matched_catalog.preset_type,
+                  catalog_provider_id: item.matched_catalog.provider_id,
+                  catalog_model_id: item.matched_catalog.model_id,
+                  is_enabled: true,
+                }
+              : {
+                  name: item.display_name,
+                  model_id: item.model_id,
+                  preset_type: "text",
+                  is_enabled: true,
+                };
+            return createAdminModelEntry(providerId, payload);
+          }),
+        );
+        if (sessionGeneration !== sessionGenerationRef.current) return;
+        results.forEach((outcome, offset) => {
+          const item = chunk[offset];
+          if (outcome.status === "fulfilled") {
+            succeededIds.add(item.model_id);
+          } else {
+            failedCount += 1;
+            if (!firstErrorMessage && outcome.reason instanceof Error) {
+              firstErrorMessage = outcome.reason.message;
+            }
+          }
+        });
+      }
+
+      if (sessionGeneration !== sessionGenerationRef.current) return;
+      if (succeededIds.size > 0) {
+        await entries.refresh();
+        await refreshProviders();
+        await syncPresets();
+        if (sessionGeneration !== sessionGenerationRef.current) return;
+        setDiscoveryResult((current) => {
+          if (!current || current.provider_id !== providerId) return current;
+          const nextModels = current.models.map((item) =>
+            succeededIds.has(item.model_id)
+              ? { ...item, already_added: true }
+              : item,
+          );
+          return {
+            ...current,
+            models: nextModels,
+            already_added_count: nextModels.filter((item) => item.already_added)
+              .length,
+          };
+        });
+        setSelectedDiscoveredIds((current) => {
+          const next = new Set(current);
+          for (const id of succeededIds) next.delete(id);
+          return next;
+        });
+      }
+
+      if (failedCount === 0) {
+        setDiscoveryDialogOpen(false);
+        toast.success(t("batchImportSuccess", { count: succeededIds.size }));
+      } else if (succeededIds.size > 0) {
+        toast.error(
+          t("batchImportPartial", {
+            succeeded: succeededIds.size,
+            failed: failedCount,
+          }),
+        );
+      } else {
+        toast.error(firstErrorMessage || t("batchImportFailed"));
+      }
+    } finally {
+      if (sessionGeneration === sessionGenerationRef.current) {
+        setBatchImporting(false);
+      }
+    }
   }
 
   async function saveModel() {
@@ -912,32 +1576,65 @@ export default function ModelProvidersWorkspace() {
         delete capabilities.response_format;
       }
 
-      const body = {
-        name: modelForm.name.trim(),
-        model_id: modelForm.model_id.trim(),
-        preset_type: modelForm.preset_type,
-        max_output_tokens: parsedMaxOutputTokens,
-        capabilities,
-        is_enabled: modelForm.is_enabled,
-        input_price_per_million: numeric(modelForm.input_price_per_million),
-        cache_write_input_price_per_million: numeric(
-          modelForm.cache_write_input_price_per_million,
-        ),
-        cache_read_input_price_per_million: numeric(
-          modelForm.cache_read_input_price_per_million,
-        ),
-        output_price_per_million: numeric(modelForm.output_price_per_million),
-      };
+      const catalogBinding = matchedCard
+        ? {
+            catalog_provider_id: matchedCard.provider_id,
+            catalog_model_id: matchedCard.model_id,
+          }
+        : {};
 
-      if (editingModel)
-        await updateAdminModelEntry(selectedProvider.id, editingModel.id, body);
-      else await createAdminModelEntry(selectedProvider.id, body);
+      if (editingModel) {
+        await updateAdminModelEntry(selectedProvider.id, editingModel.id, {
+          name: modelForm.name.trim(),
+          model_id: modelForm.model_id.trim(),
+          preset_type: modelForm.preset_type,
+          ...catalogBinding,
+          max_output_tokens: parsedMaxOutputTokens,
+          capabilities,
+          is_enabled: modelForm.is_enabled,
+          input_price_per_million: numeric(modelForm.input_price_per_million),
+          cache_write_input_price_per_million: numeric(
+            modelForm.cache_write_input_price_per_million,
+          ),
+          cache_read_input_price_per_million: numeric(
+            modelForm.cache_read_input_price_per_million,
+          ),
+          output_price_per_million: numeric(modelForm.output_price_per_million),
+        });
+      } else if (matchedCard && !specsEdited) {
+        await createAdminModelEntry(selectedProvider.id, {
+          name: modelForm.name.trim(),
+          model_id: modelForm.model_id.trim(),
+          preset_type: modelForm.preset_type,
+          ...catalogBinding,
+          is_enabled: modelForm.is_enabled,
+        });
+      } else {
+        await createAdminModelEntry(selectedProvider.id, {
+          name: modelForm.name.trim(),
+          model_id: modelForm.model_id.trim(),
+          preset_type: modelForm.preset_type,
+          ...catalogBinding,
+          max_output_tokens: parsedMaxOutputTokens,
+          capabilities,
+          is_enabled: modelForm.is_enabled,
+          input_price_per_million: numeric(modelForm.input_price_per_million),
+          cache_write_input_price_per_million: numeric(
+            modelForm.cache_write_input_price_per_million,
+          ),
+          cache_read_input_price_per_million: numeric(
+            modelForm.cache_read_input_price_per_million,
+          ),
+          output_price_per_million: numeric(modelForm.output_price_per_million),
+        });
+      }
       if (sessionGeneration !== sessionGenerationRef.current) return;
       await entries.refresh();
       await refreshProviders();
       await syncPresets();
       if (sessionGeneration !== sessionGenerationRef.current) return;
       setModelDialogOpen(false);
+      resetModelMatchState();
       toast.success(t("modelSaved"));
     } catch (cause) {
       if (sessionGeneration !== sessionGenerationRef.current) return;
@@ -951,55 +1648,10 @@ export default function ModelProvidersWorkspace() {
     }
   }
 
-  async function importCatalogModel(model: (typeof catalog.models)[number]) {
-    if (!selectedProvider) return;
-    const providerId = selectedProvider.id;
-    const importKey = `${providerId}:${model.provider_id}:${model.model_id}`;
-    if (importingModelKeysRef.current.has(importKey)) return;
-
-    const sessionGeneration = sessionGenerationRef.current;
-    importingModelKeysRef.current.add(importKey);
-    setImportingModelKeys((current) => {
-      const next = new Set(current);
-      next.add(importKey);
-      return next;
-    });
-    try {
-      await createAdminModelEntry(providerId, {
-        name: model.name,
-        model_id: model.model_id,
-        catalog_provider_id: model.provider_id,
-        catalog_model_id: model.model_id,
-        is_enabled: true,
-      });
-      if (sessionGeneration !== sessionGenerationRef.current) return;
-      await entries.refresh();
-      await refreshProviders();
-      await syncPresets();
-      if (sessionGeneration !== sessionGenerationRef.current) return;
-      toast.success(t("modelImported"));
-    } catch (cause) {
-      if (sessionGeneration !== sessionGenerationRef.current) return;
-      toast.error(
-        cause instanceof Error ? cause.message : t("modelImportFailed"),
-      );
-    } finally {
-      if (sessionGeneration === sessionGenerationRef.current) {
-        importingModelKeysRef.current.delete(importKey);
-        setImportingModelKeys((current) => {
-          if (!current.has(importKey)) return current;
-          const next = new Set(current);
-          next.delete(importKey);
-          return next;
-        });
-      }
-    }
-  }
-
   async function handleSyncCatalog() {
     const sessionGeneration = sessionGenerationRef.current;
     try {
-      await catalog.syncNow(catalogQuery, catalogProviderId);
+      await catalog.syncNow();
       if (sessionGeneration !== sessionGenerationRef.current) return;
       toast.success(t("syncCatalogSuccess"));
     } catch (cause) {
@@ -1099,6 +1751,10 @@ export default function ModelProvidersWorkspace() {
                     setDecryptingKey(false);
                     setRevealedStoredKey(null);
                     setProviderSecretVisible(false);
+                    resetDiscoveryState();
+                    resetModelMatchState();
+                    setModelDialogOpen(false);
+                    setEditingModel(null);
                     setSelectedId(provider.id);
                   }}
                   className={`flex w-full items-center justify-between gap-2 rounded-lg px-3 py-3 text-left transition-colors ${provider.id === selectedId ? "bg-gold-soft/70 text-foreground" : "text-muted-foreground hover:bg-paper-muted/60 hover:text-foreground"}`}
@@ -1379,10 +2035,26 @@ export default function ModelProvidersWorkspace() {
                       {t("modelsDescription")}
                     </p>
                   </div>
-                  <Button size="sm" onClick={() => openModelDialog()}>
-                    <Plus className="size-4" aria-hidden="true" />
-                    {t("addModel")}
-                  </Button>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={openDiscoveryDialog}
+                      disabled={!supportsRemoteDiscovery}
+                      title={
+                        supportsRemoteDiscovery
+                          ? undefined
+                          : t("fetchModelsUnsupported")
+                      }
+                    >
+                      <Download className="size-4" aria-hidden="true" />
+                      {t("fetchModels")}
+                    </Button>
+                    <Button size="sm" onClick={() => openModelDialog()}>
+                      <Plus className="size-4" aria-hidden="true" />
+                      {t("addModel")}
+                    </Button>
+                  </div>
                 </div>
                 <div className="relative mt-4">
                   <Search
@@ -1549,132 +2221,6 @@ export default function ModelProvidersWorkspace() {
                     {catalog.error || catalog.status?.error}
                   </p>
                 ) : null}
-
-                <form
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void catalog.refresh(catalogQuery, catalogProviderId);
-                  }}
-                  className="mt-3 flex flex-col gap-2 sm:flex-row"
-                >
-                  {catalog.providers.length > 0 ? (
-                    <Select
-                      value={catalogProviderId || "all"}
-                      onValueChange={(value) => {
-                        const next = value === "all" ? "" : value;
-                        setCatalogProviderId(next);
-                        void catalog.refresh(catalogQuery, next);
-                      }}
-                    >
-                      <SelectTrigger
-                        className="w-full sm:w-[200px]"
-                        aria-label={t("catalogProviderAll")}
-                      >
-                        <SelectValue placeholder={t("catalogProviderAll")} />
-                      </SelectTrigger>
-                      <SelectContent>
-                        <SelectItem value="all">
-                          {t("catalogProviderAll")}
-                        </SelectItem>
-                        {catalog.providers.map((provider) => (
-                          <SelectItem
-                            key={provider.provider_id}
-                            value={provider.provider_id}
-                          >
-                            {provider.name}
-                          </SelectItem>
-                        ))}
-                      </SelectContent>
-                    </Select>
-                  ) : null}
-                  <Input
-                    aria-label={t("searchCatalog")}
-                    value={catalogQuery}
-                    onChange={(event) => setCatalogQuery(event.target.value)}
-                    placeholder={t("searchCatalog")}
-                    className="flex-1"
-                  />
-                  <Button type="submit" variant="outline">
-                    <Search className="size-4" aria-hidden="true" />
-                    {t("search")}
-                  </Button>
-                </form>
-
-                {catalogTruncated ? (
-                  <div
-                    role="status"
-                    className="mt-3 flex items-start gap-2 rounded-lg border border-primary/25 bg-gold-soft/35 px-3 py-2 text-xs text-foreground"
-                  >
-                    <AlertTriangle className="mt-0.5 size-3.5 shrink-0 text-primary" aria-hidden="true" />
-                    <span>
-                      {t("catalogTruncated", {
-                        shown: visibleCatalogModels.length,
-                        total: Math.max(filteredCatalogModels.length, catalog.models.length),
-                      })}
-                    </span>
-                  </div>
-                ) : null}
-
-                <div className="mt-3 max-h-64 divide-y divide-paper-border/25 overflow-y-auto rounded-lg border border-paper-border/35">
-                  {catalog.loading ? (
-                    <p className="p-4 text-sm text-muted-foreground">
-                      {tc("loading")}
-                    </p>
-                  ) : visibleCatalogModels.length === 0 ? (
-                    <p className="p-4 text-sm text-muted-foreground">
-                      {t("catalogEmpty")}
-                    </p>
-                  ) : (
-                    visibleCatalogModels.map((model) => {
-                      const catalogKey = `${model.provider_id}:${model.model_id}`;
-                      const importKey = `${selectedProvider.id}:${catalogKey}`;
-                      const isImporting = importingModelKeys.has(importKey);
-                      const isImported = importedCatalogKeys.has(catalogKey);
-                      return (
-                        <div
-                          key={catalogKey}
-                          className="flex items-center justify-between gap-3 px-3 py-2.5"
-                        >
-                          <div className="min-w-0">
-                            <div className="flex flex-wrap items-center gap-2">
-                              <p className="truncate text-sm font-medium">
-                                {model.name}
-                              </p>
-                              {isImported ? (
-                                <Badge variant="outline" className="gap-1 border-moss/35 bg-moss/10 text-[11px]">
-                                  <Check className="size-3 text-moss" aria-hidden="true" />
-                                  {t("alreadyImported")}
-                                </Badge>
-                              ) : null}
-                            </div>
-                            <p className="truncate text-xs text-muted-foreground">
-                              {model.provider_name} · {model.model_id}
-                            </p>
-                          </div>
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            disabled={isImporting || isImported}
-                            aria-busy={isImporting ? "true" : undefined}
-                            onClick={() => void importCatalogModel(model)}
-                          >
-                            {isImporting ? (
-                              <Loader2
-                                className="size-4 animate-spin"
-                                aria-hidden="true"
-                              />
-                            ) : isImported ? (
-                              <Check className="size-4 text-moss" aria-hidden="true" />
-                            ) : (
-                              <Plus className="size-4" aria-hidden="true" />
-                            )}
-                            {isImported ? t("alreadyImported") : t("import")}
-                          </Button>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
               </section>
             </CardContent>
           </Card>
@@ -1827,11 +2373,313 @@ export default function ModelProvidersWorkspace() {
       </Dialog>
 
       <Dialog
+        open={discoveryDialogOpen}
+        onOpenChange={(open) => {
+          if (batchImporting) return;
+          if (!open) {
+            discoveryRequestRef.current += 1;
+            discoveryAbortRef.current?.abort();
+            discoveryAbortRef.current = null;
+            setDiscoveryLoading(false);
+          }
+          setDiscoveryDialogOpen(open);
+        }}
+      >
+        <DialogContent className="sm:max-w-2xl">
+          <DialogHeader>
+            <DialogTitle className="flex flex-wrap items-center gap-2">
+              {t("fetchModelsTitle")}
+              {selectedProvider ? (
+                <Badge variant="outline" className="font-normal">
+                  {selectedProvider.display_name}
+                </Badge>
+              ) : null}
+            </DialogTitle>
+            <DialogDescription>
+              {t("fetchModelsDescription")}
+            </DialogDescription>
+          </DialogHeader>
+
+          {discoveryLoading ? (
+            <div className="flex items-center justify-center gap-2 rounded-lg border border-paper-border/35 bg-paper-muted/30 py-12 text-sm text-muted-foreground">
+              <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              <span>{t("fetchingModels")}</span>
+            </div>
+          ) : discoveryError ? (
+            <div className="space-y-3 rounded-lg border border-destructive/30 bg-destructive/10 p-4 text-sm text-destructive">
+              <p role="alert" className="flex items-start gap-2">
+                <AlertTriangle
+                  className="mt-0.5 size-4 shrink-0"
+                  aria-hidden="true"
+                />
+                <span>{discoveryError}</span>
+              </p>
+              {selectedProvider ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void fetchProviderModels(selectedProvider.id)}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  {t("refetchModels")}
+                </Button>
+              ) : null}
+            </div>
+          ) : discoveryResult ? (
+            <div className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-paper-border/40 bg-paper-muted/35 px-3 py-2 text-xs text-muted-foreground">
+                <span>
+                  {t("discoveredSummary", {
+                    total: discoveredModelsWithStatus.length,
+                    matched: discoveryResult.matched_count,
+                    added: discoveredModelsWithStatus.filter(
+                      (item) => item.already_added,
+                    ).length,
+                  })}
+                </span>
+                {selectedProvider ? (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2 text-xs"
+                    disabled={batchImporting}
+                    onClick={() =>
+                      void fetchProviderModels(selectedProvider.id)
+                    }
+                  >
+                    <RefreshCw className="size-3.5" aria-hidden="true" />
+                    {t("refetchModels")}
+                  </Button>
+                ) : null}
+              </div>
+
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                <div className="relative flex-1">
+                  <Search
+                    className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                    aria-hidden="true"
+                  />
+                  <Input
+                    aria-label={t("searchDiscoveredModels")}
+                    value={discoveryQuery}
+                    onChange={(event) => setDiscoveryQuery(event.target.value)}
+                    placeholder={t("searchDiscoveredModels")}
+                    className="pl-9"
+                  />
+                </div>
+                <div className="flex flex-wrap items-center gap-3 text-xs">
+                  <label className="flex items-center gap-1.5">
+                    <Checkbox
+                      checked={discoveryUnaddedOnly}
+                      onCheckedChange={(checked) =>
+                        setDiscoveryUnaddedOnly(checked === true)
+                      }
+                    />
+                    {t("filterUnaddedOnly")}
+                  </label>
+                  <label className="flex items-center gap-1.5">
+                    <Checkbox
+                      checked={discoveryMatchedOnly}
+                      onCheckedChange={(checked) =>
+                        setDiscoveryMatchedOnly(checked === true)
+                      }
+                    />
+                    {t("filterMatchedOnly")}
+                  </label>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={
+                      batchImporting ||
+                      visibleSelectableDiscoveredIds.length === 0
+                    }
+                    onClick={() =>
+                      setSelectedDiscoveredIds((current) => {
+                        const next = new Set(current);
+                        for (const id of visibleSelectableDiscoveredIds) {
+                          next.add(id);
+                        }
+                        return next;
+                      })
+                    }
+                  >
+                    {t("selectAllVisible")}
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    className="h-7 px-2.5 text-xs"
+                    disabled={
+                      batchImporting || activeSelectedDiscoveredCount === 0
+                    }
+                    onClick={() => setSelectedDiscoveredIds(new Set())}
+                  >
+                    {t("clearSelection")}
+                  </Button>
+                </div>
+                <span className="tabular-nums">
+                  {t("selectedModelsCount", {
+                    count: activeSelectedDiscoveredCount,
+                  })}
+                </span>
+              </div>
+
+              <div className="max-h-80 divide-y divide-paper-border/25 overflow-y-auto rounded-lg border border-paper-border/40">
+                {filteredDiscoveredModels.length === 0 ? (
+                  <p className="p-4 text-sm text-muted-foreground">
+                    {t("noDiscoveredModels")}
+                  </p>
+                ) : (
+                  filteredDiscoveredModels.map((item) => {
+                    const isChecked =
+                      !item.already_added &&
+                      selectedDiscoveredIds.has(item.model_id);
+                    const specSummary = item.matched_catalog
+                      ? formatCardSpecSummary(item.matched_catalog)
+                      : "";
+                    const showSeparateId =
+                      item.display_name.trim().toLowerCase() !==
+                      item.model_id.trim().toLowerCase();
+                    return (
+                      <div
+                        key={item.model_id}
+                        className="flex items-start justify-between gap-3 px-3 py-2.5"
+                      >
+                        <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                          <Checkbox
+                            className="mt-0.5"
+                            checked={isChecked}
+                            disabled={item.already_added || batchImporting}
+                            aria-label={t("selectModelAria", {
+                              id: item.model_id,
+                            })}
+                            onCheckedChange={(checked) =>
+                              toggleDiscoveredSelection(
+                                item.model_id,
+                                checked === true,
+                              )
+                            }
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span
+                                className={`truncate text-sm font-medium ${showSeparateId ? "" : "font-mono text-xs"}`}
+                              >
+                                {item.display_name}
+                              </span>
+                              {item.already_added ? (
+                                <Badge
+                                  variant="outline"
+                                  className="gap-1 border-moss/35 bg-moss/10 text-[11px]"
+                                >
+                                  <Check
+                                    className="size-3 text-moss"
+                                    aria-hidden="true"
+                                  />
+                                  {t("alreadyAdded")}
+                                </Badge>
+                              ) : null}
+                              {item.matched_catalog ? (
+                                <Badge
+                                  variant="outline"
+                                  className="gap-1 border-primary/30 bg-gold-soft/45 text-[11px] text-foreground"
+                                >
+                                  <Sparkles
+                                    className="size-3 text-primary"
+                                    aria-hidden="true"
+                                  />
+                                  {t("matchedCardBadge")}
+                                </Badge>
+                              ) : (
+                                <Badge
+                                  variant="secondary"
+                                  className="text-[11px]"
+                                >
+                                  {t("unmatchedCardBadge")}
+                                </Badge>
+                              )}
+                            </div>
+                            {showSeparateId ? (
+                              <p className="mt-0.5 break-all font-mono text-xs text-muted-foreground">
+                                {item.model_id}
+                              </p>
+                            ) : null}
+                            {item.matched_catalog ? (
+                              <p className="mt-0.5 truncate text-xs tabular-nums text-muted-foreground">
+                                {item.matched_catalog.provider_name} ·{" "}
+                                {item.matched_catalog.name}
+                                {specSummary ? ` · ${specSummary}` : ""}
+                              </p>
+                            ) : null}
+                          </div>
+                        </div>
+                        {!item.already_added ? (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            className="h-7 shrink-0 px-2 text-xs"
+                            disabled={batchImporting}
+                            onClick={() => openModelDialogFromDiscovered(item)}
+                          >
+                            <Pencil className="size-3.5" aria-hidden="true" />
+                            {t("editBeforeAdd")}
+                          </Button>
+                        ) : null}
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          ) : null}
+
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => setDiscoveryDialogOpen(false)}
+              disabled={batchImporting}
+            >
+              {tc("cancel")}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void handleBatchImportDiscovered()}
+              disabled={
+                batchImporting ||
+                discoveryLoading ||
+                activeSelectedDiscoveredCount === 0
+              }
+            >
+              {batchImporting ? (
+                <Loader2 className="size-4 animate-spin" aria-hidden="true" />
+              ) : (
+                <Plus className="size-4" aria-hidden="true" />
+              )}
+              {t("addSelectedModels", { count: activeSelectedDiscoveredCount })}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
         open={modelDialogOpen}
         onOpenChange={(open) => {
           if (savingModel) return;
           setModelDialogOpen(open);
           if (!open) {
+            resetModelMatchState();
             setMaxOutputTokensError("");
             setTopKError("");
             setReasoningBudgetError("");
@@ -1839,7 +2687,7 @@ export default function ModelProvidersWorkspace() {
           }
         }}
       >
-        <DialogContent>
+        <DialogContent className="sm:max-w-xl">
           <DialogHeader>
             <DialogTitle>
               {editingModel ? t("editModelTitle") : t("addModel")}
@@ -1850,33 +2698,215 @@ export default function ModelProvidersWorkspace() {
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5 sm:col-span-2">
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="model-id-input">{t("modelId")}</Label>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="h-7 gap-1 px-2 text-xs text-muted-foreground hover:text-foreground"
+                  disabled={
+                    matchingCatalog ||
+                    (!modelForm.model_id.trim() && !modelForm.name.trim())
+                  }
+                  onClick={() => {
+                    const query =
+                      modelForm.model_id.trim() || modelForm.name.trim();
+                    const source = modelForm.model_id.trim()
+                      ? "model_id"
+                      : "name";
+                    lastAutoQueriedRef.current = query;
+                    void runCatalogMatch(query, source, true);
+                  }}
+                >
+                  {matchingCatalog ? (
+                    <Loader2
+                      className="size-3.5 animate-spin"
+                      aria-hidden="true"
+                    />
+                  ) : (
+                    <Sparkles className="size-3.5" aria-hidden="true" />
+                  )}
+                  {matchingCatalog
+                    ? t("matchingCatalogCard")
+                    : t("matchCatalogCard")}
+                </Button>
+              </div>
+              <Input
+                id="model-id-input"
+                value={modelForm.model_id}
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setModelIdEdited(nextValue.trim().length > 0);
+                  setNoMatchFeedback(false);
+                  setModelForm((current) => ({
+                    ...current,
+                    model_id: nextValue,
+                  }));
+                }}
+                placeholder="gpt-5.6-terra"
+              />
+
+              {matchedCard ? (
+                <div className="flex flex-wrap items-start justify-between gap-2 rounded-lg border border-primary/25 bg-gold-soft/35 px-3 py-2 text-xs">
+                  <div className="min-w-0 flex-1 space-y-0.5">
+                    <p className="flex items-center gap-1.5 font-medium text-foreground">
+                      <Sparkles
+                        className="size-3.5 shrink-0 text-primary"
+                        aria-hidden="true"
+                      />
+                      <span className="truncate">
+                        {t("matchedCardBanner", {
+                          provider: matchedCard.provider_name,
+                          name: matchedCard.name,
+                        })}
+                      </span>
+                    </p>
+                    <p className="truncate font-mono text-[11px] tabular-nums text-muted-foreground">
+                      {matchedCard.provider_id}/{matchedCard.model_id}
+                      {formatCardSpecSummary(matchedCard)
+                        ? ` · ${formatCardSpecSummary(matchedCard)}`
+                        : ""}
+                    </p>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    {specsEdited || editingModel ? (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="h-7 px-2 text-xs"
+                        onClick={() => handleApplyCatalogCard(matchedCard)}
+                      >
+                        {t("applyCatalogCard")}
+                      </Button>
+                    ) : null}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 gap-1 px-2 text-xs"
+                      onClick={handleUnlinkCatalogCard}
+                    >
+                      <Unlink className="size-3" aria-hidden="true" />
+                      {t("unlinkCatalogCard")}
+                    </Button>
+                  </div>
+                </div>
+              ) : editingModel?.catalog_provider_id &&
+                editingModel?.catalog_model_id ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("existingCatalogBinding", {
+                    provider: editingModel.catalog_provider_id,
+                    model: editingModel.catalog_model_id,
+                  })}
+                </p>
+              ) : null}
+
+              {pendingAutoMatch &&
+              (!matchedCard ||
+                matchedCard.provider_id !== pendingAutoMatch.provider_id ||
+                matchedCard.model_id !== pendingAutoMatch.model_id) ? (
+                <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-paper-border/50 bg-paper-muted/45 px-3 py-2 text-xs">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-medium text-foreground">
+                      {t("suggestedCardDetected", {
+                        provider: pendingAutoMatch.provider_name,
+                        name: pendingAutoMatch.name,
+                      })}
+                    </p>
+                    {formatCardSpecSummary(pendingAutoMatch) ? (
+                      <p className="truncate text-[11px] tabular-nums text-muted-foreground">
+                        {formatCardSpecSummary(pendingAutoMatch)}
+                      </p>
+                    ) : null}
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1">
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => handleApplyCatalogCard(pendingAutoMatch)}
+                    >
+                      {t("applyCatalogCard")}
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-7 px-2 text-xs"
+                      onClick={() => {
+                        setDismissedMatchKey(
+                          `${pendingAutoMatch.provider_id}:${pendingAutoMatch.model_id}`,
+                        );
+                        setPendingAutoMatch(null);
+                      }}
+                    >
+                      {t("dismissSuggestion")}
+                    </Button>
+                  </div>
+                </div>
+              ) : null}
+
+              {!matchedCard && !pendingAutoMatch && matchSuggestions.length > 0 ? (
+                <div className="space-y-1.5 rounded-lg border border-paper-border/40 bg-paper-muted/30 p-2.5">
+                  <p className="text-[11px] font-medium text-muted-foreground">
+                    {t("catalogSuggestionsLabel")}
+                  </p>
+                  <div className="flex flex-col gap-1">
+                    {matchSuggestions.slice(0, 5).map((candidate) => {
+                      const summary = formatCardSpecSummary(candidate);
+                      return (
+                        <button
+                          key={`${candidate.provider_id}:${candidate.model_id}`}
+                          type="button"
+                          onClick={() => handleApplyCatalogCard(candidate)}
+                          className="flex w-full items-center justify-between gap-2 rounded-md border border-transparent bg-paper/80 px-2.5 py-1.5 text-left text-xs transition-colors hover:border-paper-border/60 hover:bg-gold-soft/35"
+                        >
+                          <span className="min-w-0 truncate">
+                            <span className="font-medium text-foreground">
+                              {candidate.name}
+                            </span>{" "}
+                            <span className="font-mono text-[11px] text-muted-foreground">
+                              {candidate.provider_id}/{candidate.model_id}
+                            </span>
+                          </span>
+                          {summary ? (
+                            <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+                              {summary}
+                            </span>
+                          ) : null}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : null}
+
+              {noMatchFeedback ? (
+                <p className="text-xs text-muted-foreground">
+                  {t("noCatalogMatchFound")}
+                </p>
+              ) : null}
+            </div>
+            <div className="space-y-1.5 sm:col-span-2">
               <Label htmlFor="model-display-name">
                 {t("modelDisplayName")}
               </Label>
               <Input
                 id="model-display-name"
                 value={modelForm.name}
-                onChange={(event) =>
+                onChange={(event) => {
+                  const nextValue = event.target.value;
+                  setDisplayNameEdited(nextValue.trim().length > 0);
+                  setNoMatchFeedback(false);
                   setModelForm((current) => ({
                     ...current,
-                    name: event.target.value,
-                  }))
-                }
+                    name: nextValue,
+                  }));
+                }}
                 placeholder="GPT-5.6 Terra"
-              />
-            </div>
-            <div className="space-y-1.5 sm:col-span-2">
-              <Label htmlFor="model-id-input">{t("modelId")}</Label>
-              <Input
-                id="model-id-input"
-                value={modelForm.model_id}
-                onChange={(event) =>
-                  setModelForm((current) => ({
-                    ...current,
-                    model_id: event.target.value,
-                  }))
-                }
-                placeholder="gpt-5.6-terra"
               />
             </div>
             <div className="space-y-1.5">
@@ -1884,7 +2914,7 @@ export default function ModelProvidersWorkspace() {
               <Select
                 value={modelForm.preset_type}
                 onValueChange={(value) =>
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     preset_type: value,
                   }))
@@ -1919,7 +2949,7 @@ export default function ModelProvidersWorkspace() {
                 }
                 onChange={(event) => {
                   if (maxOutputTokensError) setMaxOutputTokensError("");
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     max_output_tokens: event.target.value,
                   }));
@@ -1948,7 +2978,7 @@ export default function ModelProvidersWorkspace() {
                   aria-describedby={topKError ? "model-top-k-error" : undefined}
                   onChange={(event) => {
                     if (topKError) setTopKError("");
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       topK: event.target.value,
                     }));
@@ -1982,7 +3012,7 @@ export default function ModelProvidersWorkspace() {
                   }
                   onChange={(event) => {
                     if (reasoningBudgetError) setReasoningBudgetError("");
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       reasoningBudget: event.target.value,
                     }));
@@ -2002,7 +3032,7 @@ export default function ModelProvidersWorkspace() {
                 <Checkbox
                   checked={modelForm.parallelToolCalls}
                   onCheckedChange={(checked) =>
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       parallelToolCalls: checked === true,
                     }))
@@ -2018,7 +3048,7 @@ export default function ModelProvidersWorkspace() {
                   id="model-response-format"
                   value={modelForm.responseFormat}
                   onChange={(event) =>
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       responseFormat: event.target.value,
                     }))
@@ -2042,7 +3072,7 @@ export default function ModelProvidersWorkspace() {
                   }
                   onChange={(event) => {
                     if (extensionsError) setExtensionsError("");
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       extensions: event.target.value,
                     }));
@@ -2076,7 +3106,7 @@ export default function ModelProvidersWorkspace() {
                 <Checkbox
                   checked={modelForm.temperature}
                   onCheckedChange={(checked) =>
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       temperature: checked === true,
                     }))
@@ -2088,7 +3118,7 @@ export default function ModelProvidersWorkspace() {
                 <Checkbox
                   checked={modelForm.topP}
                   onCheckedChange={(checked) =>
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       topP: checked === true,
                     }))
@@ -2100,7 +3130,7 @@ export default function ModelProvidersWorkspace() {
                 <Checkbox
                   checked={modelForm.thinking}
                   onCheckedChange={(checked) =>
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       thinking: checked === true,
                     }))
@@ -2112,7 +3142,7 @@ export default function ModelProvidersWorkspace() {
                 <Checkbox
                   checked={modelForm.reasoning}
                   onCheckedChange={(checked) =>
-                    setModelForm((current) => ({
+                    updateModelSpecForm((current) => ({
                       ...current,
                       reasoning: checked === true,
                     }))
@@ -2129,7 +3159,7 @@ export default function ModelProvidersWorkspace() {
                 id="model-reasoning-efforts"
                 value={modelForm.reasoningEfforts}
                 onChange={(event) =>
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     reasoningEfforts: event.target.value,
                   }))
@@ -2146,7 +3176,7 @@ export default function ModelProvidersWorkspace() {
                 step="any"
                 value={modelForm.input_price_per_million}
                 onChange={(event) =>
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     input_price_per_million: event.target.value,
                   }))
@@ -2162,7 +3192,7 @@ export default function ModelProvidersWorkspace() {
                 step="any"
                 value={modelForm.output_price_per_million}
                 onChange={(event) =>
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     output_price_per_million: event.target.value,
                   }))
@@ -2180,7 +3210,7 @@ export default function ModelProvidersWorkspace() {
                 step="any"
                 value={modelForm.cache_write_input_price_per_million}
                 onChange={(event) =>
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     cache_write_input_price_per_million: event.target.value,
                   }))
@@ -2198,7 +3228,7 @@ export default function ModelProvidersWorkspace() {
                 step="any"
                 value={modelForm.cache_read_input_price_per_million}
                 onChange={(event) =>
-                  setModelForm((current) => ({
+                  updateModelSpecForm((current) => ({
                     ...current,
                     cache_read_input_price_per_million: event.target.value,
                   }))

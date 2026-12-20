@@ -12,8 +12,11 @@ const createAdminModelProviderMock = vi.fn();
 const decryptAdminModelProviderKeyMock = vi.fn();
 const deleteAdminModelEntryMock = vi.fn();
 const deleteAdminModelProviderMock = vi.fn();
+const discoverAdminModelProviderModelsMock = vi.fn();
 const fetchAdminModelPresetImpactMock = vi.fn();
 const fetchAdminModelProviderImpactMock = vi.fn();
+const matchAdminModelCatalogMock = vi.fn();
+const syncCatalogNowMock = vi.fn();
 const updateAdminModelEntryMock = vi.fn();
 const updateAdminModelProviderMock = vi.fn();
 const validateAdminModelProviderMock = vi.fn();
@@ -54,9 +57,6 @@ const defaultProviders: MockProvider[] = [
 
 let mockProviders: MockProvider[] = defaultProviders;
 let mockEntries: Array<Record<string, unknown>> = [];
-let mockCatalogModels: Array<Record<string, unknown>> = [
-  { provider_id: "openai", provider_name: "OpenAI", name: "Catalog model", model_id: "catalog-model" },
-];
 let mockPresetsLoading = false;
 let mockPresetsError: string | null = null;
 
@@ -103,6 +103,8 @@ vi.mock("@/hooks/use-admin-model-providers", () => ({
   decryptAdminModelProviderKey: (...args: unknown[]) => decryptAdminModelProviderKeyMock(...args),
   deleteAdminModelEntry: (...args: unknown[]) => deleteAdminModelEntryMock(...args),
   deleteAdminModelProvider: (...args: unknown[]) => deleteAdminModelProviderMock(...args),
+  discoverAdminModelProviderModels: (...args: unknown[]) =>
+    discoverAdminModelProviderModelsMock(...args),
   fetchAdminModelPresetImpact: (...args: unknown[]) => fetchAdminModelPresetImpactMock(...args),
   fetchAdminModelProviderImpact: (...args: unknown[]) => fetchAdminModelProviderImpactMock(...args),
   updateAdminModelEntry: (...args: unknown[]) => updateAdminModelEntryMock(...args),
@@ -110,6 +112,7 @@ vi.mock("@/hooks/use-admin-model-providers", () => ({
   validateAdminModelProvider: (...args: unknown[]) => validateAdminModelProviderMock(...args),
 }));
 vi.mock("@/hooks/use-admin-model-catalog", () => ({
+  matchAdminModelCatalog: (...args: unknown[]) => matchAdminModelCatalogMock(...args),
   useAdminModelCatalog: () => ({
     status: {
       schema_version: "1",
@@ -119,16 +122,14 @@ vi.mock("@/hooks/use-admin-model-catalog", () => ({
       last_attempt_at: "2026-01-01T00:00:00Z",
       last_success_at: "2026-01-01T00:00:00Z",
       error: null,
-      provider_count: 1,
-      model_count: 1,
+      provider_count: 28,
+      model_count: 245,
     },
-    providers: [{ provider_id: "openai", name: "OpenAI", api_url: null }],
-    models: mockCatalogModels,
     loading: false,
     syncing: false,
     error: null,
     refresh: vi.fn(),
-    syncNow: vi.fn().mockResolvedValue(undefined),
+    syncNow: syncCatalogNowMock,
   }),
 }));
 vi.mock("@/hooks/use-admin-model-presets", () => ({
@@ -208,9 +209,6 @@ describe("AdminModelPresetsPage", () => {
         updated_at: "2026-01-01",
       },
     ];
-    mockCatalogModels = [
-      { provider_id: "openai", provider_name: "OpenAI", name: "Catalog model", model_id: "catalog-model" },
-    ];
     mockPresetsLoading = false;
     mockPresetsError = null;
     refreshProviders.mockReset().mockResolvedValue(undefined);
@@ -226,6 +224,17 @@ describe("AdminModelPresetsPage", () => {
     });
     deleteAdminModelEntryMock.mockReset().mockResolvedValue({});
     deleteAdminModelProviderMock.mockReset().mockResolvedValue({});
+    discoverAdminModelProviderModelsMock.mockReset().mockResolvedValue({
+      provider_id: "provider-1",
+      models: [],
+      matched_count: 0,
+      already_added_count: 0,
+    });
+    matchAdminModelCatalogMock.mockReset().mockResolvedValue({
+      auto_match: null,
+      suggestions: [],
+    });
+    syncCatalogNowMock.mockReset().mockResolvedValue(undefined);
     fetchAdminModelPresetImpactMock.mockReset().mockResolvedValue({
       model_entries_count: 0,
       conversations_count: 7,
@@ -247,35 +256,408 @@ describe("AdminModelPresetsPage", () => {
     refetchSystemSettingsMock.mockReset().mockResolvedValue(undefined);
   });
 
-  it("organizes provider credentials, key decrypt, catalog status, and models in one workspace", async () => {
+  it("organizes provider credentials, key decrypt, compact catalog sync strip, and model actions without dumping the full catalog", async () => {
     const user = userEvent.setup();
     render(<AdminModelPresetsPage />);
     expect(screen.getAllByText("OpenAI").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("GPT-5.6 Terra")).toBeInTheDocument();
     expect(screen.getByText("gpt-5.6-terra")).toBeInTheDocument();
     expect(document.querySelector('input[type="password"]')).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "fetchModels" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "addModel" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "syncCatalog" })).toBeInTheDocument();
+
+    // Full models.dev catalog search/table dump should not be rendered inline
+    expect(screen.queryByPlaceholderText("searchCatalog")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "import" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "decryptStoredKey" }));
     expect(await screen.findByText("sk-decrypted-secret")).toBeInTheDocument();
     expect(decryptAdminModelProviderKeyMock).toHaveBeenCalledWith("provider-1");
   });
 
-  it("imports by catalog identity and refreshes presets for task defaults", async () => {
+  it("fetches remote provider models, shows models.dev card matches, and batch-imports selected entries", async () => {
+    const user = userEvent.setup();
+    discoverAdminModelProviderModelsMock.mockResolvedValueOnce({
+      provider_id: "provider-1",
+      matched_count: 1,
+      already_added_count: 1,
+      models: [
+        {
+          model_id: "gpt-5.6-terra",
+          display_name: "GPT-5.6 Terra",
+          owned_by: "openai",
+          already_added: true,
+          matched_catalog: null,
+        },
+        {
+          model_id: "anthropic/claude-sonnet-4-5-20250929",
+          display_name: "Claude Sonnet 4.5",
+          owned_by: "anthropic",
+          already_added: false,
+          matched_catalog: {
+            provider_id: "anthropic",
+            provider_name: "Anthropic",
+            model_id: "claude-sonnet-4-5",
+            name: "Claude Sonnet 4.5",
+            family: "claude-sonnet",
+            preset_type: "text",
+            context_window: 200000,
+            max_output_tokens: 64000,
+            capabilities: { temperature: true, reasoning: true, thinking: true },
+            pricing: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+            metadata: {
+              capabilities: { temperature: true, reasoning: true, thinking: true },
+              limit: { context: 200000, output: 64000 },
+              cost: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+            },
+            match_kind: "normalized",
+            score: 880,
+          },
+        },
+        {
+          model_id: "deepseek-flash",
+          display_name: "deepseek-flash",
+          owned_by: "axonhub",
+          already_added: false,
+          matched_catalog: null,
+        },
+      ],
+    });
+
     render(<AdminModelPresetsPage />);
     expect(screen.getByTestId("task-defaults-version")).toHaveTextContent("0");
-    fireEvent.click(screen.getByRole("button", { name: "import" }));
+
+    await user.click(screen.getByRole("button", { name: "fetchModels" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await waitFor(() =>
+      expect(discoverAdminModelProviderModelsMock).toHaveBeenCalledWith(
+        "provider-1",
+        expect.objectContaining({ signal: expect.any(AbortSignal) }),
+      ),
+    );
+    expect(
+      await within(dialog).findByText("anthropic/claude-sonnet-4-5-20250929"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText("matchedCardBadge")).toBeInTheDocument();
+    expect(within(dialog).getAllByText("unmatchedCardBadge").length).toBeGreaterThanOrEqual(1);
+    expect(within(dialog).getByText("alreadyAdded")).toBeInTheDocument();
+
+    // Already-added model checkbox is disabled
+    expect(
+      within(dialog).getByRole("checkbox", { name: "selectModelAria.gpt-5.6-terra" }),
+    ).toBeDisabled();
+
+    // Select both unadded models and batch add
+    await user.click(within(dialog).getByRole("button", { name: "selectAllVisible" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "addSelectedModels.2" }),
+    );
+
+    await waitFor(() => expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2));
+    expect(createAdminModelEntryMock).toHaveBeenCalledWith("provider-1", {
+      name: "Claude Sonnet 4.5",
+      model_id: "anthropic/claude-sonnet-4-5-20250929",
+      preset_type: "text",
+      catalog_provider_id: "anthropic",
+      catalog_model_id: "claude-sonnet-4-5",
+      is_enabled: true,
+    });
+    expect(createAdminModelEntryMock).toHaveBeenCalledWith("provider-1", {
+      name: "deepseek-flash",
+      model_id: "deepseek-flash",
+      preset_type: "text",
+      is_enabled: true,
+    });
+    await waitFor(() => expect(refreshPresets).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId("task-defaults-version")).toHaveTextContent("1");
+    expect(toastSuccess).toHaveBeenCalledWith("batchImportSuccess.2");
+  });
+
+  it("handles partial batch-import failure and supports customizing a discovered model before adding", async () => {
+    const user = userEvent.setup();
+    const claudeCard = {
+      provider_id: "anthropic",
+      provider_name: "Anthropic",
+      model_id: "claude-sonnet-4-5",
+      name: "Claude Sonnet 4.5",
+      family: "claude-sonnet",
+      preset_type: "text",
+      context_window: 200000,
+      max_output_tokens: 64000,
+      capabilities: { temperature: true, reasoning: true, thinking: true },
+      pricing: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+      metadata: {
+        capabilities: { temperature: true, reasoning: true, thinking: true },
+        limit: { context: 200000, output: 64000 },
+        cost: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+      },
+      match_kind: "normalized",
+      score: 880,
+    };
+    discoverAdminModelProviderModelsMock.mockResolvedValueOnce({
+      provider_id: "provider-1",
+      matched_count: 1,
+      already_added_count: 0,
+      models: [
+        {
+          model_id: "claude-sonnet-4-5-20250929",
+          display_name: "Claude Sonnet 4.5",
+          owned_by: "anthropic",
+          already_added: false,
+          matched_catalog: claudeCard,
+        },
+        {
+          model_id: "custom-model-2",
+          display_name: "custom-model-2",
+          owned_by: "custom",
+          already_added: false,
+          matched_catalog: null,
+        },
+      ],
+    });
+    createAdminModelEntryMock
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(new Error("duplicate model"));
+
+    render(<AdminModelPresetsPage />);
+    await user.click(screen.getByRole("button", { name: "fetchModels" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(
+      await within(dialog).findByText("claude-sonnet-4-5-20250929"),
+    ).toBeInTheDocument();
+
+    await user.click(within(dialog).getByRole("button", { name: "selectAllVisible" }));
+    await user.click(
+      within(dialog).getByRole("button", { name: "addSelectedModels.2" }),
+    );
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith("batchImportPartial.1.1"),
+    );
+    // Dialog stays open with failed model still selectable and succeeded model marked added
+    expect(
+      within(dialog).getByRole("checkbox", {
+        name: "selectModelAria.claude-sonnet-4-5-20250929",
+      }),
+    ).toBeDisabled();
+    expect(
+      within(dialog).getByRole("button", { name: "addSelectedModels.1" }),
+    ).toBeEnabled();
+
+    // Clicking editBeforeAdd on the remaining unadded model opens Add Model prefilled
+    await user.click(within(dialog).getByRole("button", { name: "editBeforeAdd" }));
+    const modelDialog = await screen.findByRole("dialog");
+    expect(within(modelDialog).getByLabelText("modelId")).toHaveValue(
+      "custom-model-2",
+    );
+  });
+
+  it("auto-matches models.dev card on manual model entry, prefills specs, and preserves the entered model_id", async () => {
+    const user = userEvent.setup();
+    matchAdminModelCatalogMock.mockResolvedValue({
+      auto_match: {
+        provider_id: "anthropic",
+        provider_name: "Anthropic",
+        model_id: "claude-sonnet-4-5",
+        name: "Claude Sonnet 4.5",
+        family: "claude-sonnet",
+        preset_type: "text",
+        context_window: 200000,
+        max_output_tokens: 64000,
+        capabilities: {
+          temperature: true,
+          top_p: false,
+          reasoning: true,
+          thinking: true,
+          reasoning_efforts: ["low", "medium", "high"],
+        },
+        pricing: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+        metadata: {
+          capabilities: {
+            temperature: true,
+            top_p: false,
+            reasoning: true,
+            thinking: true,
+            reasoning_efforts: ["low", "medium", "high"],
+          },
+          limit: { context: 200000, output: 64000 },
+          cost: { input: 3, output: 15, cache_write: 3.75, cache_read: 0.3 },
+        },
+        match_kind: "normalized",
+        score: 880,
+      },
+      suggestions: [],
+    });
+
+    render(<AdminModelPresetsPage />);
+    await user.click(screen.getByRole("button", { name: "addModel" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(
+      within(dialog).getByLabelText("modelId"),
+      "claude-sonnet-4-5-20250929",
+    );
+
+    await waitFor(() =>
+      expect(matchAdminModelCatalogMock).toHaveBeenCalledWith(
+        "claude-sonnet-4-5-20250929",
+        expect.objectContaining({ providerHint: "openai" }),
+      ),
+    );
+
+    expect(
+      await within(dialog).findByText("matchedCardBanner.Anthropic.Claude Sonnet 4.5"),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("modelId")).toHaveValue(
+      "claude-sonnet-4-5-20250929",
+    );
+    expect(within(dialog).getByLabelText("modelDisplayName")).toHaveValue(
+      "Claude Sonnet 4.5",
+    );
+    expect(within(dialog).getByLabelText("maxOutputTokens")).toHaveValue(64000);
+    expect(within(dialog).getByLabelText("inputPrice")).toHaveValue(3);
+    expect(within(dialog).getByLabelText("outputPrice")).toHaveValue(15);
+    expect(within(dialog).getByLabelText("cacheWritePrice")).toHaveValue(3.75);
+    expect(within(dialog).getByLabelText("cacheReadPrice")).toHaveValue(0.3);
+    expect(within(dialog).getByLabelText("reasoningEfforts")).toHaveValue(
+      "low, medium, high",
+    );
+
+    await user.click(within(dialog).getByRole("button", { name: "save" }));
     await waitFor(() =>
       expect(createAdminModelEntryMock).toHaveBeenCalledWith("provider-1", {
-        name: "Catalog model",
-        model_id: "catalog-model",
-        catalog_provider_id: "openai",
-        catalog_model_id: "catalog-model",
+        name: "Claude Sonnet 4.5",
+        model_id: "claude-sonnet-4-5-20250929",
+        preset_type: "text",
+        catalog_provider_id: "anthropic",
+        catalog_model_id: "claude-sonnet-4-5",
         is_enabled: true,
       }),
     );
-    await waitFor(() => expect(refreshPresets).toHaveBeenCalledTimes(1));
-    expect(screen.getByTestId("task-defaults-version")).toHaveTextContent("1");
+  });
+
+  it("lets admins pick a suggested models.dev card or unlink it before saving, and protects edit-mode values until explicitly applied", async () => {
+    const user = userEvent.setup();
+    const geminiCard = {
+      provider_id: "google",
+      provider_name: "Google",
+      model_id: "gemini-2.5-pro",
+      name: "Gemini 2.5 Pro",
+      family: "gemini",
+      preset_type: "text",
+      context_window: 1000000,
+      max_output_tokens: 65536,
+      capabilities: { temperature: true, reasoning: true, thinking: true },
+      pricing: { input: 1.25, output: 10 },
+      metadata: {
+        capabilities: { temperature: true, reasoning: true, thinking: true },
+        limit: { context: 1000000, output: 65536 },
+        cost: { input: 1.25, output: 10 },
+      },
+      match_kind: "suggestion",
+      score: 600,
+    };
+    matchAdminModelCatalogMock.mockResolvedValueOnce({
+      auto_match: null,
+      suggestions: [geminiCard],
+    });
+
+    render(<AdminModelPresetsPage />);
+    await user.click(screen.getByRole("button", { name: "addModel" }));
+    const dialog = await screen.findByRole("dialog");
+
+    await user.type(within(dialog).getByLabelText("modelId"), "gemini-2.5");
+    const suggestionButton = await within(dialog).findByRole("button", {
+      name: /Gemini 2\.5 Pro/i,
+    });
+    await user.click(suggestionButton);
+
+    expect(within(dialog).getByLabelText("modelId")).toHaveValue("gemini-2.5-pro");
+    expect(within(dialog).getByLabelText("modelDisplayName")).toHaveValue(
+      "Gemini 2.5 Pro",
+    );
+    expect(within(dialog).getByLabelText("maxOutputTokens")).toHaveValue(65536);
+
+    // Unlink card so it saves as manual without catalog_provider_id
+    await user.click(within(dialog).getByRole("button", { name: "unlinkCatalogCard" }));
+    await user.click(within(dialog).getByRole("button", { name: "save" }));
+    await waitFor(() => expect(createAdminModelEntryMock).toHaveBeenCalledTimes(1));
+    expect(createAdminModelEntryMock.mock.calls[0][1]).not.toHaveProperty(
+      "catalog_provider_id",
+    );
+
+    // Edit mode: matching card prompts instead of overwriting existing values silently
+    matchAdminModelCatalogMock.mockResolvedValueOnce({
+      auto_match: { ...geminiCard, match_kind: "exact", score: 960 },
+      suggestions: [],
+    });
+    await user.click(screen.getByRole("button", { name: "editModel.GPT-5.6 Terra" }));
+    const editDialog = await screen.findByRole("dialog");
+    await user.click(within(editDialog).getByRole("button", { name: "matchCatalogCard" }));
+
+    expect(
+      await within(editDialog).findByText("suggestedCardDetected.Google.Gemini 2.5 Pro"),
+    ).toBeInTheDocument();
+    // Original maxOutputTokens (65535) untouched until user clicks applyCatalogCard
+    expect(within(editDialog).getByLabelText("maxOutputTokens")).toHaveValue(65535);
+    await user.click(within(editDialog).getByRole("button", { name: "applyCatalogCard" }));
+    expect(within(editDialog).getByLabelText("maxOutputTokens")).toHaveValue(65536);
+  });
+
+  it("blocks stale in-flight discovery responses on session reset and disables fetchModels for novelai", async () => {
+    const user = userEvent.setup();
+    const pendingDiscovery = createDeferred<{
+      provider_id: string;
+      models: Array<Record<string, unknown>>;
+      matched_count: number;
+      already_added_count: number;
+    }>();
+    discoverAdminModelProviderModelsMock.mockReturnValueOnce(
+      pendingDiscovery.promise,
+    );
+    mockProviders = [
+      defaultProviders[0],
+      {
+        ...defaultProviders[0],
+        id: "provider-novelai",
+        provider_key: "novelai",
+        display_name: "NovelAI",
+        adapter_kind: "novelai",
+      },
+    ];
+
+    render(<AdminModelPresetsPage />);
+    await user.click(screen.getByRole("button", { name: "fetchModels" }));
+    expect(await screen.findByRole("dialog")).toBeInTheDocument();
+
+    act(() => runSessionResets());
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+
+    await act(async () => {
+      pendingDiscovery.resolve({
+        provider_id: "provider-1",
+        matched_count: 0,
+        already_added_count: 0,
+        models: [
+          {
+            model_id: "leaked-session-model",
+            display_name: "leaked-session-model",
+            owned_by: null,
+            already_added: false,
+            matched_catalog: null,
+          },
+        ],
+      });
+      await pendingDiscovery.promise;
+    });
+    expect(screen.queryByText("leaked-session-model")).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: /NovelAI/i }));
+    expect(screen.getByRole("button", { name: "fetchModels" })).toBeDisabled();
   });
 
   it("uses AlertDialog instead of window.confirm when deleting providers and models", async () => {
@@ -573,27 +955,6 @@ describe("AdminModelPresetsPage", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("locks per-model catalog import while in flight to prevent duplicate creation requests", async () => {
-    const pendingImport = createDeferred<unknown>();
-    createAdminModelEntryMock.mockReturnValueOnce(pendingImport.promise);
-
-    render(<AdminModelPresetsPage />);
-
-    const importButton = screen.getByRole("button", { name: "import" });
-    fireEvent.click(importButton);
-    fireEvent.click(importButton);
-
-    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(1);
-    await waitFor(() => expect(importButton).toBeDisabled());
-
-    await act(async () => {
-      pendingImport.resolve({});
-      await pendingImport.promise;
-    });
-
-    await waitFor(() => expect(importButton).not.toBeDisabled());
-  });
-
   it("forwards presetsLoading and presetsError to ModelTaskDefaultsSection", () => {
     mockPresetsLoading = true;
     mockPresetsError = "preset registry offline";
@@ -606,67 +967,6 @@ describe("AdminModelPresetsPage", () => {
     expect(
       screen.getByTestId("task-defaults-presets-error"),
     ).toHaveTextContent("preset registry offline");
-  });
-
-  it("releases the catalog import lock after failure so the admin can retry", async () => {
-    createAdminModelEntryMock
-      .mockRejectedValueOnce(new Error("catalog import conflict"))
-      .mockResolvedValueOnce({});
-
-    render(<AdminModelPresetsPage />);
-
-    const importButton = screen.getByRole("button", { name: "import" });
-    fireEvent.click(importButton);
-
-    await waitFor(() =>
-      expect(toastError).toHaveBeenCalledWith("catalog import conflict"),
-    );
-    expect(importButton).not.toBeDisabled();
-
-    fireEvent.click(importButton);
-    await waitFor(() => expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2));
-    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith("modelImported"));
-  });
-
-  it("does not let a settling previous-session import unlock a newer session's active import lock", async () => {
-    const sessionOneImport = createDeferred<unknown>();
-    const sessionTwoImport = createDeferred<unknown>();
-    createAdminModelEntryMock
-      .mockReturnValueOnce(sessionOneImport.promise)
-      .mockReturnValueOnce(sessionTwoImport.promise);
-
-    render(<AdminModelPresetsPage />);
-
-    const importButton = screen.getByRole("button", { name: "import" });
-    fireEvent.click(importButton);
-    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(1);
-
-    // Session switches mid-import: old lock is cleared and Session 2 starts importing the same model.
-    act(() => runSessionResets());
-    const sessionTwoImportButton = await screen.findByRole("button", {
-      name: "import",
-    });
-    fireEvent.click(sessionTwoImportButton);
-    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2);
-    await waitFor(() => expect(sessionTwoImportButton).toBeDisabled());
-
-    // Session 1's request settles while Session 2's import is still in flight.
-    await act(async () => {
-      sessionOneImport.resolve({});
-      await sessionOneImport.promise;
-    });
-
-    // Session 2's lock MUST remain active and block duplicate imports.
-    expect(sessionTwoImportButton).toBeDisabled();
-    fireEvent.click(sessionTwoImportButton);
-    expect(createAdminModelEntryMock).toHaveBeenCalledTimes(2);
-
-    await act(async () => {
-      sessionTwoImport.resolve({});
-      await sessionTwoImport.promise;
-    });
-
-    await waitFor(() => expect(sessionTwoImportButton).not.toBeDisabled());
   });
 
   it("invalidates an in-flight stored-key decrypt when saving a replacement API key", async () => {
@@ -694,7 +994,7 @@ describe("AdminModelPresetsPage", () => {
     expect(screen.queryByText("sk-stale-old-key")).not.toBeInTheDocument();
   });
 
-  it("renders dual-channel provider statuses, imported catalog guard, truncation banner, and extended capabilities", async () => {
+  it("renders dual-channel provider statuses, compact catalog status, and extended capabilities", async () => {
     const user = userEvent.setup();
     mockProviders = [
       { ...defaultProviders[0], is_enabled: true, is_valid: true },
@@ -708,12 +1008,6 @@ describe("AdminModelPresetsPage", () => {
         catalog_model_id: "catalog-model",
       },
     ];
-    mockCatalogModels = Array.from({ length: 45 }, (_, idx) => ({
-      provider_id: "openai",
-      provider_name: "OpenAI",
-      name: idx === 0 ? "Catalog model" : `Catalog ${idx}`,
-      model_id: idx === 0 ? "catalog-model" : `catalog-${idx}`,
-    }));
     validateAdminModelProviderMock.mockResolvedValueOnce({
       id: "provider-2",
       is_valid: false,
@@ -732,9 +1026,10 @@ describe("AdminModelPresetsPage", () => {
     expect(screen.getByText("thinking")).toBeInTheDocument();
     expect(screen.getByText("efforts:low/high")).toBeInTheDocument();
 
-    // Catalog already-imported model is marked and disabled + truncation notice rendered
-    expect(screen.getByRole("button", { name: "alreadyImported" })).toBeDisabled();
-    expect(screen.getByText("catalogTruncated.40.45")).toBeInTheDocument();
+    // Compact models.dev status summary rendered without full catalog dump
+    expect(
+      screen.getByText(/catalogStatusSummary\.catalogStatus_current\.28\.245/),
+    ).toBeInTheDocument();
 
     // Failed validation upgrades status badge from unverified -> statusInvalid
     await user.click(screen.getByRole("button", { name: /Unverified Co/i }));
