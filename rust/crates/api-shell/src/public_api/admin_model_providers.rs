@@ -1,10 +1,15 @@
+use std::collections::HashSet;
+
 use axum::{
     Json,
     extract::{Path, State},
     http::{HeaderMap, StatusCode},
 };
 use blackbox_auth::{decrypt_api_key, encrypt_api_key, key_hint};
-use blackbox_provider_gateway::{validate_custom_base_url, validate_provider_api_key};
+use blackbox_provider_gateway::{
+    DiscoveredProviderModel, ModelDiscoveryError, discover_provider_models,
+    validate_custom_base_url, validate_provider_api_key,
+};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -16,7 +21,12 @@ use super::{
     error::ApiError,
     middleware::AdminUser,
 };
-use crate::app::AppState;
+use crate::{
+    app::AppState,
+    model_catalog_match::{
+        CatalogMatchCandidate, CatalogModelCard, load_available_catalog_cards, match_catalog_cards,
+    },
+};
 
 async fn write_provider_audit_in_tx(
     tx: &mut sqlx::Transaction<'_, Postgres>,
@@ -339,6 +349,8 @@ pub struct ModelEntryUpdateRequest {
     pub name: Option<String>,
     pub model_id: Option<String>,
     pub preset_type: Option<String>,
+    pub catalog_provider_id: Option<String>,
+    pub catalog_model_id: Option<String>,
     pub max_output_tokens: Option<i32>,
     pub capabilities: Option<Value>,
     pub is_enabled: Option<bool>,
@@ -346,6 +358,23 @@ pub struct ModelEntryUpdateRequest {
     pub cache_write_input_price_per_million: Option<f64>,
     pub cache_read_input_price_per_million: Option<f64>,
     pub output_price_per_million: Option<f64>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct DiscoveredProviderModelResponse {
+    pub model_id: String,
+    pub display_name: String,
+    pub owned_by: Option<String>,
+    pub already_added: bool,
+    pub matched_catalog: Option<CatalogMatchCandidate>,
+}
+
+#[derive(Debug, Serialize, PartialEq)]
+pub struct ProviderModelDiscoveryResponse {
+    pub provider_id: Uuid,
+    pub models: Vec<DiscoveredProviderModelResponse>,
+    pub matched_count: usize,
+    pub already_added_count: usize,
 }
 
 const PROVIDER_LIST_QUERY: &str = "SELECT p.id, p.provider_key, p.display_name, p.adapter_kind, p.base_url, p.key_hint, p.is_enabled, p.is_valid, p.catalog_provider_id, p.created_at, p.updated_at, COUNT(m.id)::BIGINT AS model_count FROM model_provider_configs p LEFT JOIN model_presets m ON m.provider_config_id = p.id WHERE m.user_id IS NULL OR m.id IS NULL GROUP BY p.id ORDER BY p.display_name, p.id";
@@ -723,6 +752,137 @@ pub async fn decrypt_provider_config(
     Ok(Json(json!({"id": id, "api_key": api_key})))
 }
 
+fn provider_probe_lane<'a>(adapter_kind: &'a str, provider_key: &'a str) -> &'a str {
+    match adapter_kind {
+        "openai" | "openai_responses" | "openai_compat" | "openai_compat_litellm" => "openai",
+        "gemini" => "gemini",
+        "claude" => "claude",
+        "novelai" => "novelai",
+        _ => provider_key,
+    }
+}
+
+fn map_discovery_error(error: ModelDiscoveryError) -> ApiError {
+    match error {
+        ModelDiscoveryError::InvalidBaseUrl(_) | ModelDiscoveryError::UnsupportedProvider => {
+            ApiError::unprocessable(error.to_string())
+        }
+        ModelDiscoveryError::Unauthorized(_)
+        | ModelDiscoveryError::UpstreamStatus(_)
+        | ModelDiscoveryError::ResponseTooLarge
+        | ModelDiscoveryError::InvalidPayload
+        | ModelDiscoveryError::Connection(_) => ApiError {
+            status: StatusCode::BAD_GATEWAY,
+            detail: error.to_string(),
+            code: None,
+        },
+    }
+}
+
+fn build_discovered_provider_models(
+    provider_id: Uuid,
+    provider_hint: Option<&str>,
+    remote_models: Vec<DiscoveredProviderModel>,
+    existing_model_ids: &HashSet<String>,
+    catalog_cards: &[CatalogModelCard],
+) -> ProviderModelDiscoveryResponse {
+    let mut matched_count = 0usize;
+    let mut already_added_count = 0usize;
+    let mut models = Vec::with_capacity(remote_models.len());
+
+    for remote in remote_models {
+        let already_added = existing_model_ids.contains(&remote.model_id);
+        if already_added {
+            already_added_count += 1;
+        }
+        let matched_catalog =
+            match_catalog_cards(&remote.model_id, provider_hint, catalog_cards, 1)
+                .auto_match
+                .or_else(|| {
+                    remote.display_name.as_deref().and_then(|display_name| {
+                        match_catalog_cards(display_name, provider_hint, catalog_cards, 1)
+                            .auto_match
+                    })
+                });
+        if matched_catalog.is_some() {
+            matched_count += 1;
+        }
+        let display_name = remote
+            .display_name
+            .or_else(|| matched_catalog.as_ref().map(|item| item.card.name.clone()))
+            .unwrap_or_else(|| remote.model_id.clone());
+        models.push(DiscoveredProviderModelResponse {
+            model_id: remote.model_id,
+            display_name,
+            owned_by: remote.owned_by,
+            already_added,
+            matched_catalog,
+        });
+    }
+
+    ProviderModelDiscoveryResponse {
+        provider_id,
+        models,
+        matched_count,
+        already_added_count,
+    }
+}
+
+pub async fn discover_provider_models_handler(
+    Path(id): Path<Uuid>,
+    State(state): State<AppState>,
+    _admin: AdminUser,
+) -> Result<Json<ProviderModelDiscoveryResponse>, ApiError> {
+    let pool = pool(&state)?;
+    let row = load_provider(pool, id).await?;
+    let api_key = decrypt_api_key(
+        &row.get::<String, _>("encrypted_api_key"),
+        encryption_key(&state)?,
+    )
+    .map_err(|_| ApiError::internal("Failed to decrypt model provider credential"))?;
+    let provider_key: String = row.get("provider_key");
+    let adapter_kind: String = row.get("adapter_kind");
+    let base_url: Option<String> = row.get("base_url");
+    let catalog_provider_id: Option<String> = row.get("catalog_provider_id");
+    let probe_provider = provider_probe_lane(&adapter_kind, &provider_key);
+
+    let remote_models = discover_provider_models(probe_provider, &api_key, base_url.as_deref())
+        .await
+        .map_err(map_discovery_error)?;
+
+    let existing_model_ids: HashSet<String> = sqlx::query_scalar(
+        "SELECT model_name FROM model_presets WHERE provider_config_id = $1 AND user_id IS NULL",
+    )
+    .bind(id)
+    .fetch_all(pool)
+    .await
+    .map_err(|_| ApiError::internal("Failed to inspect existing provider models"))?
+    .into_iter()
+    .collect();
+
+    let catalog_cards = load_available_catalog_cards(pool)
+        .await
+        .map_err(|_| ApiError::internal("Failed to load model catalog cards"))?;
+
+    let fallback_hint = matches!(
+        provider_key.as_str(),
+        "openai" | "anthropic" | "claude" | "google" | "gemini" | "deepseek"
+    )
+    .then_some(provider_key.as_str());
+    let provider_hint = catalog_provider_id
+        .as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .or(fallback_hint);
+
+    Ok(Json(build_discovered_provider_models(
+        id,
+        provider_hint,
+        remote_models,
+        &existing_model_ids,
+        &catalog_cards,
+    )))
+}
+
 pub async fn list_model_entries(
     Path(provider_id): Path<Uuid>,
     State(state): State<AppState>,
@@ -873,8 +1033,48 @@ pub async fn update_model_entry(
         .map(|v| validate_text(v, "model_id", 200))
         .transpose()?
         .unwrap_or_else(|| current.get("model_name"));
-    let clear_catalog = body.model_id.is_some()
+    if body.catalog_provider_id.is_some() != body.catalog_model_id.is_some() {
+        return Err(ApiError::unprocessable(
+            "catalog_provider_id and catalog_model_id must be provided together",
+        ));
+    }
+    let rebound_catalog: Option<(String, String, Value)> =
+        if let (Some(catalog_provider), Some(catalog_model)) =
+            (&body.catalog_provider_id, &body.catalog_model_id)
+        {
+            let row = sqlx::query(
+                "SELECT metadata FROM model_catalog_models \
+             WHERE provider_id = $1 AND model_id = $2 AND available = TRUE",
+            )
+            .bind(catalog_provider)
+            .bind(catalog_model)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(|| ApiError::unprocessable("Catalog model is unavailable"))?;
+            let metadata = row.get::<Option<Value>, _>("metadata").ok_or_else(|| {
+            ApiError::unprocessable(
+                "Catalog model has no validated metadata; sync the model catalog before importing",
+            )
+        })?;
+            Some((catalog_provider.clone(), catalog_model.clone(), metadata))
+        } else {
+            None
+        };
+    let clear_catalog = rebound_catalog.is_none()
+        && body.model_id.is_some()
         && body.model_id.as_deref() != Some(current.get::<String, _>("model_name").as_str());
+    let (next_catalog_provider_id, next_catalog_model_id, next_catalog_metadata) =
+        if let Some((catalog_provider, catalog_model, metadata)) = rebound_catalog {
+            (Some(catalog_provider), Some(catalog_model), Some(metadata))
+        } else if clear_catalog {
+            (None, None, None)
+        } else {
+            (
+                current.get::<Option<String>, _>("catalog_provider_id"),
+                current.get::<Option<String>, _>("catalog_model_id"),
+                current.get::<Option<Value>, _>("catalog_metadata"),
+            )
+        };
     let preset_type = body
         .preset_type
         .clone()
@@ -892,10 +1092,15 @@ pub async fn update_model_entry(
             "max_output_tokens must be positive",
         ));
     }
-    let capabilities = merge_capabilities(
-        Some(&current.get::<Value, _>("capabilities")),
-        body.capabilities.as_ref(),
-    )?;
+    let capability_base = if body.catalog_provider_id.is_some() {
+        next_catalog_metadata
+            .as_ref()
+            .and_then(|meta| meta.get("capabilities"))
+            .cloned()
+    } else {
+        Some(current.get::<Value, _>("capabilities"))
+    };
+    let capabilities = merge_capabilities(capability_base.as_ref(), body.capabilities.as_ref())?;
     let metadata_overrides = record_metadata_overrides(
         &current.get::<Value, _>("metadata_overrides"),
         body.capabilities.as_ref(),
@@ -911,9 +1116,26 @@ pub async fn update_model_entry(
         .begin()
         .await
         .map_err(|_| ApiError::internal("Failed to update model entry"))?;
-    sqlx::query("UPDATE model_presets SET name=$1, model_name=$2, catalog_provider_id=CASE WHEN $3 THEN NULL ELSE catalog_provider_id END, catalog_model_id=CASE WHEN $3 THEN NULL ELSE catalog_model_id END, max_output_tokens=$4, capabilities=$5, is_enabled=COALESCE($6,is_enabled), preset_type=$7, input_price_per_million=COALESCE($8,input_price_per_million), cache_write_input_price_per_million=COALESCE($9,cache_write_input_price_per_million), cache_read_input_price_per_million=COALESCE($10,cache_read_input_price_per_million), output_price_per_million=COALESCE($11,output_price_per_million), catalog_metadata=CASE WHEN $3 THEN NULL ELSE catalog_metadata END, metadata_overrides=$14, updated_at=NOW() WHERE id=$12 AND provider_config_id=$13")
-        .bind(&name).bind(&next_model).bind(clear_catalog).bind(max_output).bind(&capabilities).bind(body.is_enabled).bind(&preset_type).bind(body.input_price_per_million).bind(body.cache_write_input_price_per_million).bind(body.cache_read_input_price_per_million).bind(body.output_price_per_million).bind(model_id).bind(current.get::<Uuid,_>("provider_config_id")).bind(&metadata_overrides)
-        .execute(&mut *tx).await.map_err(|_| ApiError::internal("Failed to update model entry"))?;
+    sqlx::query("UPDATE model_presets SET name=$1, model_name=$2, catalog_provider_id=$3, catalog_model_id=$4, max_output_tokens=$5, capabilities=$6, is_enabled=COALESCE($7,is_enabled), preset_type=$8, input_price_per_million=COALESCE($9,input_price_per_million), cache_write_input_price_per_million=COALESCE($10,cache_write_input_price_per_million), cache_read_input_price_per_million=COALESCE($11,cache_read_input_price_per_million), output_price_per_million=COALESCE($12,output_price_per_million), catalog_metadata=$13, metadata_overrides=$14, updated_at=NOW() WHERE id=$15 AND provider_config_id=$16")
+        .bind(&name)
+        .bind(&next_model)
+        .bind(&next_catalog_provider_id)
+        .bind(&next_catalog_model_id)
+        .bind(max_output)
+        .bind(&capabilities)
+        .bind(body.is_enabled)
+        .bind(&preset_type)
+        .bind(body.input_price_per_million)
+        .bind(body.cache_write_input_price_per_million)
+        .bind(body.cache_read_input_price_per_million)
+        .bind(body.output_price_per_million)
+        .bind(&next_catalog_metadata)
+        .bind(&metadata_overrides)
+        .bind(model_id)
+        .bind(current.get::<Uuid, _>("provider_config_id"))
+        .execute(&mut *tx)
+        .await
+        .map_err(|_| ApiError::internal("Failed to update model entry"))?;
     write_provider_audit_in_tx(
         &mut tx,
         &admin,
@@ -1239,5 +1461,70 @@ mod tests {
         .expect_err("impact handler reaches db pool");
         assert_eq!(err.status, axum::http::StatusCode::INTERNAL_SERVER_ERROR);
         assert_eq!(err.detail, "database pool not configured");
+    }
+
+    #[test]
+    fn build_discovered_provider_models_matches_catalog_and_marks_existing() {
+        let provider_id = uuid::Uuid::new_v4();
+        let cards = vec![crate::model_catalog_match::CatalogModelCard {
+            provider_id: "anthropic".to_owned(),
+            provider_name: "Anthropic".to_owned(),
+            model_id: "claude-sonnet-4-5".to_owned(),
+            name: "Claude Sonnet 4.5".to_owned(),
+            family: Some("claude-sonnet".to_owned()),
+            preset_type: "text".to_owned(),
+            context_window: Some(200_000),
+            max_output_tokens: Some(64_000),
+            capabilities: json!({"temperature": true, "reasoning": true}),
+            pricing: json!({"input": 3.0, "output": 15.0}),
+            metadata: Some(json!({"schema_version": "blackbox.model-catalog.v1"})),
+        }];
+        let existing = std::collections::HashSet::from(["claude-sonnet-4-5-20250929".to_owned()]);
+        let remote = vec![
+            blackbox_provider_gateway::DiscoveredProviderModel {
+                model_id: "claude-sonnet-4-5-20250929".to_owned(),
+                display_name: None,
+                owned_by: Some("anthropic".to_owned()),
+            },
+            blackbox_provider_gateway::DiscoveredProviderModel {
+                model_id: "deepseek-flash".to_owned(),
+                display_name: Some("DeepSeek Flash".to_owned()),
+                owned_by: Some("axonhub".to_owned()),
+            },
+        ];
+
+        let response =
+            super::build_discovered_provider_models(provider_id, None, remote, &existing, &cards);
+        assert_eq!(response.provider_id, provider_id);
+        assert_eq!(response.matched_count, 1);
+        assert_eq!(response.already_added_count, 1);
+        assert_eq!(response.models.len(), 2);
+
+        assert!(response.models[0].already_added);
+        assert_eq!(response.models[0].display_name, "Claude Sonnet 4.5");
+        assert_eq!(
+            response.models[0]
+                .matched_catalog
+                .as_ref()
+                .map(|m| m.card.model_id.as_str()),
+            Some("claude-sonnet-4-5")
+        );
+
+        assert!(!response.models[1].already_added);
+        assert_eq!(response.models[1].display_name, "DeepSeek Flash");
+        assert!(response.models[1].matched_catalog.is_none());
+    }
+
+    #[test]
+    fn map_discovery_error_uses_422_for_validation_and_502_for_upstream() {
+        let invalid = super::map_discovery_error(
+            blackbox_provider_gateway::ModelDiscoveryError::UnsupportedProvider,
+        );
+        assert_eq!(invalid.status, axum::http::StatusCode::UNPROCESSABLE_ENTITY);
+
+        let upstream = super::map_discovery_error(
+            blackbox_provider_gateway::ModelDiscoveryError::Unauthorized(401),
+        );
+        assert_eq!(upstream.status, axum::http::StatusCode::BAD_GATEWAY);
     }
 }

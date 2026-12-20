@@ -15,7 +15,16 @@ use crate::{
         ModelCatalogSyncStateResponse, ModelCatalogSyncSummary, read_model_catalog_sync_state,
         sync_model_catalog,
     },
+    model_catalog_match::{CatalogMatchResult, load_available_catalog_cards, match_catalog_cards},
 };
+
+#[derive(Debug, Deserialize, Default)]
+pub struct ModelCatalogMatchQuery {
+    #[serde(default)]
+    pub q: String,
+    pub provider_hint: Option<String>,
+    pub limit: Option<u32>,
+}
 
 #[derive(Debug, Deserialize, Default)]
 pub struct ModelCatalogListQuery {
@@ -189,4 +198,26 @@ pub async fn list_models(
             })
             .collect(),
     ))
+}
+
+pub async fn match_models(
+    State(state): State<AppState>,
+    _admin: AdminUser,
+    Query(query): Query<ModelCatalogMatchQuery>,
+) -> Result<Json<CatalogMatchResult>, ApiError> {
+    let trimmed = query.q.trim();
+    if trimmed.is_empty() {
+        return Ok(Json(CatalogMatchResult {
+            auto_match: None,
+            suggestions: Vec::new(),
+        }));
+    }
+    let cards = load_available_catalog_cards(pool(&state)?).await?;
+    let limit = usize::try_from(query.limit.unwrap_or(8).clamp(1, 20)).unwrap_or(8);
+    Ok(Json(match_catalog_cards(
+        trimmed,
+        query.provider_hint.as_deref(),
+        &cards,
+        limit,
+    )))
 }

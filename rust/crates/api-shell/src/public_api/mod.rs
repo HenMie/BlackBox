@@ -407,6 +407,10 @@ pub fn build_public_api_router() -> Router<AppState> {
             post(admin_model_providers::decrypt_provider_config),
         )
         .route(
+            "/api/v1/admin/model-providers/{config_id}/discover-models",
+            post(admin_model_providers::discover_provider_models_handler),
+        )
+        .route(
             "/api/v1/admin/model-providers/{config_id}/models",
             get(admin_model_providers::list_model_entries)
                 .post(admin_model_providers::create_model_entry),
@@ -459,6 +463,10 @@ pub fn build_public_api_router() -> Router<AppState> {
         .route(
             "/api/v1/admin/model-catalog/models",
             get(model_catalog::list_models),
+        )
+        .route(
+            "/api/v1/admin/model-catalog/match",
+            get(model_catalog::match_models),
         )
         .route(
             "/api/v1/admin/audit-logs",
