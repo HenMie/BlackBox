@@ -150,7 +150,6 @@ struct ArchivedConversationsView: View {
             .bbPaperBackdrop()
             .navigationTitle("已归档对话")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .refreshable { await store?.load() }
             .task { await prepareAndLoad() }
             .navigationDestination(item: $chatTarget) { target in

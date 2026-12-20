@@ -96,7 +96,6 @@ struct ChangePasswordView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("修改密码")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .interactiveDismissDisabled(isSubmitting)
         .sensoryFeedback(.success, trigger: savedFeedbackCount)
     }

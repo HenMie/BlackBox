@@ -361,7 +361,6 @@ struct ProfileEditView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("个人资料")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(hasChanges || isSaving)
         .toolbar {
             if hasChanges || isSaving {

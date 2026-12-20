@@ -31,8 +31,12 @@ struct ConversationListView: View {
     @State private var pinHaptic = 0
     @State private var deleteHaptic = 0
 
+    private var hidesTabBar: Bool {
+        showArchivedView || chatTarget != nil
+    }
+
     var body: some View {
-        NavigationStack {
+        BBTabNavigationStack(hidesTabBar: hidesTabBar) {
             content
                 .bbPaperBackdrop()
                 .navigationTitle("对话")

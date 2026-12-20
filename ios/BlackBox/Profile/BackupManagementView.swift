@@ -23,7 +23,6 @@ struct BackupManagementView: View {
             .bbPaperBackdrop()
             .navigationTitle("数据备份")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .task { await store.load() }
             .refreshable { await store.load() }
             .onDisappear { store.stopPolling() }

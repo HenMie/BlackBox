@@ -189,7 +189,6 @@ struct ChatView: View {
         }
         .bbPaperBackdrop()
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar { toolbarContent }
         .task { await prepareAndLoad() }
         .onDisappear {

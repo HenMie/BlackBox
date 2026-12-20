@@ -248,8 +248,6 @@ struct CharacterFormView: View {
         .navigationTitle(mode.isEditing ? "编辑伙伴" : "创建伙伴")
         .navigationBarTitleDisplayMode(.inline)
         // 编辑模式是 push 进来的二级页:隐藏底部 Tab 栏;
-        // 创建模式是 sheet 呈现,此修饰符在 sheet 里没有 Tab 栏可作用,为无操作。
-        .toolbar(.hidden, for: .tabBar)
         // 编辑模式仅在存在未保存的基础资料改动时拦截返回，平时保持系统边缘左滑返回畅通。
         .navigationBarBackButtonHidden(mode.isEditing && hasChanges)
         .toolbar {

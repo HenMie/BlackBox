@@ -36,7 +36,6 @@ struct MemoryListView: View {
             .bbPaperBackdrop()
             .navigationTitle("TA 的记忆")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 if let store, !store.isMemoryDisabled {
                     ToolbarItem(placement: .topBarTrailing) {

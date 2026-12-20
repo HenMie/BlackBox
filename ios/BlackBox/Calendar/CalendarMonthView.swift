@@ -37,7 +37,6 @@ struct CalendarMonthView: View {
             .bbPaperBackdrop()
             .navigationTitle("\(character.name)的日历")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button {

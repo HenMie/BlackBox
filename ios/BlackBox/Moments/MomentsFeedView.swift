@@ -71,7 +71,6 @@ struct MomentsFeedView: View {
             .bbPaperBackdrop()
             .navigationTitle(resolvedNavigationTitle)
             .navigationBarTitleDisplayMode(hidesTabBar ? .inline : .large)
-            .toolbar(hidesTabBar ? .hidden : .automatic, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {

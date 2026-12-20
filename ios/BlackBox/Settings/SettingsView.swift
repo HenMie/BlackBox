@@ -51,7 +51,6 @@ struct SettingsView: View {
         .tint(Color.bbAccent)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .refreshable {
             timezoneSelection = TimezoneSelection.load()
             await refreshRemoteState()

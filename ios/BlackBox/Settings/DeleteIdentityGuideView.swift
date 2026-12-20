@@ -88,7 +88,6 @@ struct DeleteIdentityGuideView: View {
             .bbPaperBackdrop()
             .navigationTitle("删除「\(identity.username)」")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .alert("删除对话？", isPresented: Binding(
                 get: { deleteTarget != nil },
                 set: { if !$0 { deleteTarget = nil } }

@@ -98,7 +98,6 @@ struct FeedbackFormView: View {
         .scrollDismissesKeyboard(.interactively)
         .navigationTitle("意见反馈")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .navigationBarBackButtonHidden(hasChanges || isSending)
         .toolbar {
             if hasChanges || isSending {

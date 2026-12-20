@@ -56,8 +56,6 @@ struct PromptTemplateDetailView: View {
             .bbPaperBackdrop()
             .navigationTitle(store.template?.name ?? "表达模板")
             .navigationBarTitleDisplayMode(.inline)
-            // 三级页：隐藏底部 Tab 栏。
-            .toolbar(.hidden, for: .tabBar)
             .toolbar { toolbarContent }
             .task { await store.load() }
             .sheet(item: $blockEditTarget) { target in

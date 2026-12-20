@@ -33,8 +33,12 @@ struct CharacterListView: View {
         return store.items.filter { $0.name.localizedCaseInsensitiveContains(query) }
     }
 
+    private var hidesTabBar: Bool {
+        destination != nil || chatTarget != nil
+    }
+
     var body: some View {
-        NavigationStack {
+        BBTabNavigationStack(hidesTabBar: hidesTabBar) {
             content
                 .bbPaperBackdrop()
                 .navigationTitle("伙伴")

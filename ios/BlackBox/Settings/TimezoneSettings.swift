@@ -200,7 +200,6 @@ struct TimezonePickerView: View {
         .disabled(isSaving)
         .navigationTitle("时区")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .onAppear { selection = TimezoneSelection.load() }
         .sensoryFeedback(.selection, trigger: selection)
     }

@@ -55,7 +55,6 @@ struct BarkSettingsView: View {
         .bbPaperBackdrop()
         .navigationTitle("离线推送（Bark）")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .task { await load() }
         .refreshable { await load() }
         .bbToast($toast)

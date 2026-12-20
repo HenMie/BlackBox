@@ -65,8 +65,12 @@ struct ProfileHomeView: View {
     @State private var toast: BBToastMessage?
     @State private var appeared = false
 
+    private var hidesTabBar: Bool {
+        destination != nil
+    }
+
     var body: some View {
-        NavigationStack {
+        BBTabNavigationStack(hidesTabBar: hidesTabBar) {
             content
                 .bbPaperBackdrop()
                 .navigationTitle("我的")

@@ -982,7 +982,6 @@ struct StickerStandaloneManageView: View {
         .bbPaperBackdrop()
         .navigationTitle("表情贴纸")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .task {
             if store == nil {
                 store = StickerPickerStore(

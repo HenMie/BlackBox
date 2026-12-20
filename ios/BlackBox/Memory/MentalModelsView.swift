@@ -235,7 +235,6 @@ struct MentalModelsView: View {
             .bbPaperBackdrop()
             .navigationTitle("TA 眼中的我")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .toolbar {
                 ToolbarItem(placement: .primaryAction) {
                     Button {

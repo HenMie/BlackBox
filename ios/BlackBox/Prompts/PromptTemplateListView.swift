@@ -51,8 +51,6 @@ struct PromptTemplateListView: View {
         .bbPaperBackdrop()
         .navigationTitle("表达模板")
         .navigationBarTitleDisplayMode(.inline)
-        // 二级页:push 进来时隐藏底部 Tab 栏(返回时 SwiftUI 自动恢复)。
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {

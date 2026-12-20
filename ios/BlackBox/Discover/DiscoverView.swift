@@ -81,8 +81,12 @@ struct DiscoverView: View {
     @State private var actionGeneration = 0
     @State private var toast: BBToastMessage?
 
+    private var hidesTabBar: Bool {
+        momentsDestination != nil || diaryTarget != nil || calendarTarget != nil
+    }
+
     var body: some View {
-        NavigationStack {
+        BBTabNavigationStack(hidesTabBar: hidesTabBar) {
             ScrollView {
                 VStack(spacing: 12) {
                     if let error = store?.errorMessage {

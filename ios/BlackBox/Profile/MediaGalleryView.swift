@@ -28,7 +28,6 @@ struct MediaGalleryView: View {
             .bbPaperBackdrop()
             .navigationTitle("媒体与存储")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar(.hidden, for: .tabBar)
             .task {
                 if store.phase == .loading && store.items.isEmpty {
                     await store.load()

@@ -128,7 +128,6 @@ struct DiaryDetailView: View {
         .bbPaperBackdrop()
         .navigationTitle("\(characterName)的日记")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar(.hidden, for: .tabBar)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
                 if orderedEntries.count > 1 {
