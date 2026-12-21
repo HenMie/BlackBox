@@ -34,7 +34,7 @@ make bootstrap-admin ADMIN_EMAIL=admin@example.com ADMIN_PASSWORD='use-a-real-se
 - `ios/`：iOS 26+ SwiftUI 客户端（显示名「黑匣子」），完整承载 100% 终端用户功能
   （登录/注册/改密、多身份与个人资料、对话与思考过程、聊天记录导入、伙伴与记忆、
   日记与动态、日历纪念日、表达模板、表情贴纸、用量统计、云端备份/恢复与本机归档导入）。
-  Xcode 工程由 XcodeGen 2.46.0 根据 `ios/project.yml` 生成，应用版本为 `0.5.0 (1)`，
+  Xcode 工程由 XcodeGen 2.46.0 根据 `ios/project.yml` 生成，应用版本为 `0.5.1 (2)`，
   Bundle ID 为 `com.henmie.blackbox`。
 
 iOS 无签名归档门禁会校验 OpenAPI、在 iPhone 和 iPad 模拟器运行测试，并验证

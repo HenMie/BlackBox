@@ -1,7 +1,7 @@
 # BlackBox iOS
 
 BlackBox 的原生 SwiftUI 客户端，最低系统为 iOS 26，当前应用版本为
-`0.5.0 (1)`，Bundle ID 为 `com.henmie.blackbox`。当前发布工程目标是可重复验证的
+`0.5.1 (2)`，Bundle ID 为 `com.henmie.blackbox`。当前发布工程目标是可重复验证的
 **无签名** Prod archive 与由它打包的无签名 IPA；Apple 签名、签名导出、TestFlight
 与 App Store 分发不在本阶段内。
 
@@ -26,7 +26,7 @@ BlackBox 的原生 SwiftUI 客户端，最低系统为 iOS 26，当前应用版�
 时用于 loopback 地址。配置错误会直接暴露，不会回退到 localhost。
 
 iPhone 声明竖屏与左右横屏；iPad 声明四个方向。两个配置都从构建设置读取
-`0.5.0 (1)`，并面向 iPhone 与 iPad 通用设备族。
+`0.5.1 (2)`，并面向 iPhone 与 iPad 通用设备族。
 
 ## 真机联调（自定义服务器地址）
 

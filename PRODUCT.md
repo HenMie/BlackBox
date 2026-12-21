@@ -47,7 +47,7 @@ chat tool with a settings page.
 
 - Primary surface: the native SwiftUI app in `ios/` (iOS 26+, iPhone portrait
   and landscape left/right, iPad four orientations, display name「黑匣子」,
-  version `0.5.0 (1)`, bundle ID `com.henmie.blackbox`). The current release
+  version `0.5.1 (2)`, bundle ID `com.henmie.blackbox`). The current release
   goal is a reproducibly verifiable unsigned Prod archive and unsigned IPA
   packaged from it; Apple signing, signed export, and TestFlight are out of
   scope for this stage.
